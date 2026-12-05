@@ -2,7 +2,7 @@
 # REPO: https://github.com/mythic3011/rules
 # SOURCE: https://github.com/mythic3011/rules/blob/main/internal/python/generate_adblock_outputs.py
 # CATEGORY: telemetry
-# GENERATED_AT: 2026-12-04T04:37:20Z
+# GENERATED_AT: 2026-12-05T12:19:16Z
 # TOTAL: 2275
 # FORMAT: hosts
 # UPSTREAM hagezi_native_apple: 99
@@ -11,11 +11,11 @@
 # UPSTREAM hagezi_native_huawei HOMEPAGE: https://github.com/hagezi/dns-blocklists
 # UPSTREAM hagezi_native_oppo_realme: 535
 # UPSTREAM hagezi_native_oppo_realme HOMEPAGE: https://github.com/hagezi/dns-blocklists
-# UPSTREAM hagezi_native_samsung: 200
+# UPSTREAM hagezi_native_samsung: 199
 # UPSTREAM hagezi_native_samsung HOMEPAGE: https://github.com/hagezi/dns-blocklists
 # UPSTREAM hagezi_native_tiktok: 547
 # UPSTREAM hagezi_native_tiktok HOMEPAGE: https://github.com/hagezi/dns-blocklists
-# UPSTREAM hagezi_native_vivo: 304
+# UPSTREAM hagezi_native_vivo: 305
 # UPSTREAM hagezi_native_vivo HOMEPAGE: https://github.com/hagezi/dns-blocklists
 # UPSTREAM hagezi_native_xiaomi: 412
 # UPSTREAM hagezi_native_xiaomi HOMEPAGE: https://github.com/hagezi/dns-blocklists
@@ -524,6 +524,7 @@
 0.0.0.0 cloudconf-app-la.heytapmobile.com
 0.0.0.0 cloudconf-app-lb.heytapmobile.com
 0.0.0.0 cloudconf-app-lk.heytapmobile.com
+0.0.0.0 cloudconf-app-lu.heytapmobile.com
 0.0.0.0 cloudconf-app-ly.heytapmobile.com
 0.0.0.0 cloudconf-app-ma.heytapmobile.com
 0.0.0.0 cloudconf-app-md.heytapmobile.com
@@ -693,7 +694,6 @@
 0.0.0.0 dhfs-ph.heytapimage.com
 0.0.0.0 dhfs-th.oppomobile.com
 0.0.0.0 dhfs-vn.oppomobile.com
-0.0.0.0 dhfsf.oppomobile.com
 0.0.0.0 diagassets.apple.com
 0.0.0.0 diagassets.g.aaplimg.com
 0.0.0.0 diagmon-policy.samsungdm.com
@@ -1024,6 +1024,8 @@
 0.0.0.0 in-protect-dev.sec.intl.miui.com
 0.0.0.0 in-prt-stsdk.vivoglobal.com
 0.0.0.0 in-rt-stsdk.vivoglobal.com
+0.0.0.0 in-st-exappupgrade.vivoglobal.com
+0.0.0.0 in-stsdk.vivoglobal.com
 0.0.0.0 in-third-appstore.vivoglobal.com
 0.0.0.0 in-timesync.vivoglobal.com
 0.0.0.0 in-vcode-api.vivoglobal.com
@@ -1088,7 +1090,6 @@
 0.0.0.0 live-video-log16-normal-useast5.tiktokv.us
 0.0.0.0 live-video-log16-normal-useastred.tiktokv.eu
 0.0.0.0 live.miphone.pandora.xiaomi.com
-0.0.0.0 location-i18n.tiktok.com
 0.0.0.0 location-i18n.tiktokv.com
 0.0.0.0 location-ie.tiktokv.eu
 0.0.0.0 location-sg.tiktokv.com
@@ -1757,6 +1758,7 @@
 0.0.0.0 rtlog16-platform-useast5.us.tiktokv.com
 0.0.0.0 rtlog16-tmp-normal-useast1a.tiktokv.com
 0.0.0.0 rtlog17-normal-alisg.tiktokv.com
+0.0.0.0 rtlog17-normal-alisg.tiktokv.com.www.sterenwifi.com
 0.0.0.0 rtlog17-normal-useast1a.tiktokv.com
 0.0.0.0 rtlog17-normal-useast2a.tiktokv.com
 0.0.0.0 rtlog17-normal.tiktokv.com
@@ -1837,7 +1839,6 @@
 0.0.0.0 ru-prt-stsdk.vivoglobal.com
 0.0.0.0 ru-register.xmpush.global.xiaomi.com
 0.0.0.0 ru-romsp-unifyconfig.vivoglobal.com
-0.0.0.0 ru-rt-stsdk.vivoglobal.com
 0.0.0.0 ru-st-exappupgrade.vivoglobal.com
 0.0.0.0 ru-st-sl.vivoglobal.com
 0.0.0.0 ru-stsdk.vivoglobal.com
@@ -2204,7 +2205,6 @@
 0.0.0.0 upload.luckyorange.net
 0.0.0.0 upu.samsungelectronics.com
 0.0.0.0 ureca.samsungapps.com
-0.0.0.0 us-report.gras.samsungdm.com
 0.0.0.0 us.ekatox.com
 0.0.0.0 us.tv.global.mi.com
 0.0.0.0 userid.xiaomi.com
