@@ -1,6 +1,6 @@
 {
   "category": "telemetry",
-  "generated_at": "2026-12-07T13:54:50Z",
+  "generated_at": "2026-12-08T14:42:27Z",
   "source_config": "internal/config/filtering/sources/telemetry.yaml",
   "custom_source_config": "internal/config/filtering/sources/custom/telemetry.yaml",
   "allowlist": "dns/local_telemetry_allowlist.txt",
@@ -9,12 +9,12 @@
   "hosts_output": "dns/telemetry.hosts.txt",
   "clash_output": "rule/Telemetry_Lite_Domain.yaml",
   "clash_name": "Telemetry_Lite_Domain",
-  "upstream_unique_count": 2244,
+  "upstream_unique_count": 2223,
   "local_blocklist_count": 47,
   "allowlist_count": 0,
-  "merged_pre_allowlist_count": 2276,
-  "post_allowlist_count": 2276,
-  "final_domain_count": 2275,
+  "merged_pre_allowlist_count": 2255,
+  "post_allowlist_count": 2255,
+  "final_domain_count": 2254,
   "clash_seed_count": 5,
   "clash_domain_count": 46,
   "sources": [
@@ -40,7 +40,7 @@
       "priority": 30,
       "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.oppo-realme.txt",
       "homepage": "https://github.com/hagezi/dns-blocklists",
-      "count": 535
+      "count": 514
     },
     {
       "id": "hagezi_native_samsung",
