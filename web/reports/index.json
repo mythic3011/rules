@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-08T14:42:27Z",
+  "generated_at": "2026-12-09T17:04:49Z",
   "repo": "https://github.com/mythic3011/rules",
   "generator": "https://github.com/mythic3011/rules/blob/main/internal/python/generate_adblock_outputs.py",
   "categories": [
     {
       "category": "adblock",
-      "final_domain_count": 125048,
+      "final_domain_count": 125278,
       "clash_domain_count": 10,
       "source_count": 2,
       "report": "reports/adblock.summary.json",
@@ -15,7 +15,7 @@
     },
     {
       "category": "tracking",
-      "final_domain_count": 122468,
+      "final_domain_count": 122872,
       "clash_domain_count": 8,
       "source_count": 1,
       "report": "reports/tracking.summary.json",
