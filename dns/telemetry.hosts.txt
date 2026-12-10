@@ -2,10 +2,10 @@
 # REPO: https://github.com/mythic3011/rules
 # SOURCE: https://github.com/mythic3011/rules/blob/main/internal/python/generate_adblock_outputs.py
 # CATEGORY: telemetry
-# GENERATED_AT: 2026-12-09T17:04:49Z
-# TOTAL: 2254
+# GENERATED_AT: 2026-12-10T18:38:17Z
+# TOTAL: 2253
 # FORMAT: hosts
-# UPSTREAM hagezi_native_apple: 99
+# UPSTREAM hagezi_native_apple: 98
 # UPSTREAM hagezi_native_apple HOMEPAGE: https://github.com/hagezi/dns-blocklists
 # UPSTREAM hagezi_native_huawei: 147
 # UPSTREAM hagezi_native_huawei HOMEPAGE: https://github.com/hagezi/dns-blocklists
@@ -316,7 +316,6 @@
 0.0.0.0 appconf-ocs-us.heytapdl.com
 0.0.0.0 appconf-sgp.heytapdl.com
 0.0.0.0 appconf.heytapdownload.com
-0.0.0.0 applemediaservices.com
 0.0.0.0 applog.snssdk.com
 0.0.0.0 appstore-trace-h5sdk.vivo.com.cn
 0.0.0.0 appstore.cdn.pandora.xiaomi.com
