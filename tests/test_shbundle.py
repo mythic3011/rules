@@ -685,6 +685,93 @@ class ShbundleTests(unittest.TestCase):
             self.assertEqual(code, 0, stderr)
             self.assertIn("built 0 apps", stdout)
 
+    def test_ast_handles_param_expansion_heredocs_awk_braces_and_inline_funcs(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw)
+            mod_a = """#!/bin/sh
+# Module A docs
+set -eu
+
+inline_a() { printf '%s\\n' "${1#*,}"; }
+
+heredoc_and_awk_a() {
+    awk '{ gsub(/\\{/, "", $0); print }' <<'EOF'
+nft add rule inet fw4 input drop
+}
+EOF
+    v=${1#[Ss]}
+}
+
+after_edge_shared() {
+    :
+}
+"""
+            mod_b = """#!/bin/sh
+# Module B docs
+set -eu
+
+after_edge_shared() {
+    :
+}
+"""
+            manifest = write_repo(
+                base,
+                modules={
+                    "a": _module("shell/lib/a.sh"),
+                    "b": _module("shell/lib/b.sh"),
+                    "main": _module("shell/apps/demo/main.sh", depends=["a", "b"]),
+                },
+                apps={"demo": _app("shell/apps/demo/main.sh", "dist/demo.sh", ["a", "b"])},
+                files={
+                    "shell/lib/a.sh": mod_a,
+                    "shell/lib/b.sh": mod_b,
+                    "shell/apps/demo/main.sh": _entry(),
+                },
+            )
+            with self.assertRaisesRegex(
+                shbundle.ShbundleError,
+                r"duplicate function name 'after_edge_shared' in modules: a, b",
+            ):
+                shbundle.load_manifest(manifest)
+
+    def test_ast_strips_set_eu_after_header_comments_and_ignores_heredoc_side_effects(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw)
+            mod_a = """#!/bin/sh
+# Module A docs
+# Prefix: a_
+set -eu
+
+inline_a() { printf '%s\\n' "${1#*,}"; }
+
+emit_doc_a() {
+    cat <<'EOF'
+nft add rule inet fw4 input drop
+curl https://example.com
+}
+EOF
+}
+"""
+            manifest = write_repo(
+                base,
+                modules={
+                    "a": _module("shell/lib/a.sh"),
+                    "main": _module("shell/apps/demo/main.sh", depends=["a"]),
+                },
+                apps={"demo": _app("shell/apps/demo/main.sh", "dist/demo.sh", ["a"])},
+                files={
+                    "shell/lib/a.sh": mod_a,
+                    "shell/apps/demo/main.sh": "#!/bin/sh\n# Entry docs\nset -eu\nmain() {\n  :\n}\n",
+                },
+            )
+            loaded = shbundle.load_manifest(manifest)
+            rendered = shbundle.render_bundle(loaded, "demo")
+            self.assertEqual(rendered.count("set -eu"), 1)
+            self.assertIn("# Module A docs", rendered)
+            self.assertIn("# Entry docs", rendered)
+            self.assertIn("inline_a", shbundle.exported_functions(mod_a, loaded.contract))
+            self.assertIn("emit_doc_a", shbundle.exported_functions(mod_a, loaded.contract))
+
 
 if __name__ == "__main__":
     unittest.main()
