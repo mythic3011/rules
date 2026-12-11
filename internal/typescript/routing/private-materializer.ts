@@ -5,7 +5,14 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import YAML from "yaml";
 
 import { formatIssues, type RoutingIssue } from "./issues.js";
-import { ApprovedEgressSchema, RouterDeploymentSchema, type ApprovedEgress, type RouterDeployment } from "./router-local.js";
+import {
+  ApprovedEgressSchema,
+  RouterDeploymentSchema,
+  escapeRegexLiteral,
+  isSafeApprovedNodeName,
+  type ApprovedEgress,
+  type RouterDeployment,
+} from "./router-local.js";
 import type { ControllerPlan } from "./runtime-plan.js";
 
 export class PrivateMaterializerError extends Error {
@@ -28,8 +35,6 @@ export interface PrivateMaterializeReport {
 }
 
 function issue(path: readonly (string | number)[], message: string): RoutingIssue { return { code: "policy-invariant", path, message }; }
-function escapeRegexLiteral(value: string): string { return value.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"); }
-function safeNode(value: string): boolean { return !/[\u0000-\u001F\u007F]/.test(value) && !/^(DIRECT|REJECT|COMPATIBLE)$/i.test(value) && !/(auto|fallback|url-test|load-balance)/i.test(value); }
 function isObject(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 
 export function sha256Utf8(value: string | Uint8Array): string {
@@ -71,6 +76,33 @@ function strictChildPath(root: string, output: string): string {
   return relation;
 }
 
+async function ensureSecureOwnedDirectory(path: string, label: readonly (string | number)[]): Promise<void> {
+  if (typeof constants.O_NOFOLLOW === "number" && typeof constants.O_DIRECTORY === "number") {
+    let handle: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      const before = await handle.stat();
+      if (!before.isDirectory() || !isOwnedByCurrentUser(before.uid)) {
+        throw new PrivateMaterializerError([issue(label, "private directory must be owned by the current user and not a symlink")]);
+      }
+      await handle.chmod(0o700);
+      const after = await handle.stat();
+      if (!after.isDirectory() || !isOwnedByCurrentUser(after.uid) || (after.mode & 0o077) !== 0) {
+        throw new PrivateMaterializerError([issue(label, "private directory must be owner-only")]);
+      }
+      return;
+    } catch (error: unknown) {
+      if (error instanceof PrivateMaterializerError) throw error;
+      throw new PrivateMaterializerError([issue(label, "private directory cannot be secured")]);
+    } finally {
+      await handle?.close();
+    }
+  }
+  await requireOwnedDirectory(path, label);
+  try { await chmod(path, 0o700); } catch { throw new PrivateMaterializerError([issue(label, "private directory cannot be secured")]); }
+  await requireSecureDirectory(path, label);
+}
+
 async function preparePrivateOutputRoot(allowedOutputRoot: string, trustedBaseRoot: string, outputPath: string): Promise<void> {
   const trustedBase = resolve(trustedBaseRoot);
   const root = resolve(allowedOutputRoot);
@@ -79,35 +111,29 @@ async function preparePrivateOutputRoot(allowedOutputRoot: string, trustedBaseRo
   const relation = strictChildPath(root, output);
   await requireTrustedBaseDirectory(trustedBase);
   let rootCurrent = trustedBase;
-  for (const segment of rootRelation.split("/")) {
+  for (const segment of rootRelation.split(sep)) {
     rootCurrent = join(rootCurrent, segment);
     try { await mkdir(rootCurrent, { mode: 0o700 }); } catch (error: unknown) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "EEXIST") {
         throw new PrivateMaterializerError([issue(["allowedOutputRoot"], "private output root cannot be created")]);
       }
     }
-    await requireOwnedDirectory(rootCurrent, ["allowedOutputRoot"]);
-    try { await chmod(rootCurrent, 0o700); } catch { throw new PrivateMaterializerError([issue(["allowedOutputRoot"], "private output root cannot be secured")]); }
-    await requireSecureDirectory(rootCurrent, ["allowedOutputRoot"]);
+    await ensureSecureOwnedDirectory(rootCurrent, ["allowedOutputRoot"]);
   }
-  await requireOwnedDirectory(root, ["allowedOutputRoot"]);
-  try { await chmod(root, 0o700); } catch { throw new PrivateMaterializerError([issue(["allowedOutputRoot"], "private output root cannot be secured")]); }
-  await requireSecureDirectory(root, ["allowedOutputRoot"]);
+  await ensureSecureOwnedDirectory(root, ["allowedOutputRoot"]);
 
   const outputParent = dirname(output);
   const parentRelation = dirname(relation);
   let current = root;
   if (parentRelation !== ".") {
-    for (const segment of parentRelation.split("/")) {
+    for (const segment of parentRelation.split(sep)) {
       current = join(current, segment);
       try { await mkdir(current, { mode: 0o700 }); } catch (error: unknown) {
         if (!(error instanceof Error) || !("code" in error) || error.code !== "EEXIST") {
           throw new PrivateMaterializerError([issue(["outputPath"], "private output parent cannot be created")]);
         }
       }
-      await requireOwnedDirectory(current, ["outputPath"]);
-      try { await chmod(current, 0o700); } catch { throw new PrivateMaterializerError([issue(["outputPath"], "private output parent cannot be secured")]); }
-      await requireSecureDirectory(current, ["outputPath"]);
+      await ensureSecureOwnedDirectory(current, ["outputPath"]);
     }
   }
   let canonicalRoot: string;
@@ -186,7 +212,7 @@ export async function materializePrivateProfile(
       !Array.isArray(proxies) ||
       proxies.length < 2 ||
       proxies[0] !== "REJECT" ||
-      proxies.slice(1).some((entry) => typeof entry !== "string" || !safeNode(entry))
+      proxies.slice(1).some((entry) => typeof entry !== "string" || !isSafeApprovedNodeName(entry))
     ) {
       throw new PrivateMaterializerError([issue(["proxy-groups", account.visibleGroup], "public account group must retain exact locked reject-first plus stable group-refs")]);
     }
@@ -214,7 +240,7 @@ export async function materializePrivateProfile(
     }
     if (local.bindings.some((binding) => {
       const provider = providers[binding.provider];
-      return !account.canonicalApprovedBindings.some((expected) => expected.approvedId === binding.approvedId && expected.provider === binding.provider) || !isObject(provider) || provider.type !== "http" || !safeNode(binding.node) || /^EXAMPLE/i.test(binding.node);
+      return !account.canonicalApprovedBindings.some((expected) => expected.approvedId === binding.approvedId && expected.provider === binding.provider) || !isObject(provider) || provider.type !== "http" || !isSafeApprovedNodeName(binding.node) || /^EXAMPLE/i.test(binding.node);
     })) {
       throw new PrivateMaterializerError([issue(["account", account.serviceId], "binding has an unauthorized provider, invalid public provenance, placeholder, or unsafe node")]);
     }
@@ -225,7 +251,7 @@ export async function materializePrivateProfile(
     pinned.filter = `^(?:${nodes.map(escapeRegexLiteral).join("|")})$`;
     changed.push(pinnedName);
   }
-  document["external-controller"] = deployment.controller.url.replace(/^http:\/\//, "");
+  document["external-controller"] = new URL(deployment.controller.url).host;
   document.secret = secret;
   const outputParent = dirname(resolve(outputPath));
   const temporaryDirectory = await mkdtemp(join(outputParent, ".materialize-"));

@@ -1,5 +1,10 @@
 import type { ControllerPlan } from "./runtime-plan.js";
-import { isStrictLoopbackControllerUrl, type RouterDeployment, type RuntimeState } from "./router-local.js";
+import {
+  isForbiddenDynamicTarget,
+  isStrictLoopbackControllerUrl,
+  type RouterDeployment,
+  type RuntimeState,
+} from "./router-local.js";
 
 export interface ControllerApi {
   selectedProxy(group: string): Promise<string>;
@@ -88,22 +93,58 @@ export function previewControllerTransaction(plan: ControllerPlan, state: Runtim
   return [...locks, ...accountVerify, ...hiddenWithReadback];
 }
 
-function assertControllerBoundary(deployment: RouterDeployment, operation: ControllerOperation): void {
+function allowedHiddenTargetsByGroup(plan: ControllerPlan): ReadonlyMap<string, ReadonlySet<string>> {
+  const byGroup = new Map<string, Set<string>>();
+  for (const mode of Object.values(plan.modes)) {
+    for (const selection of mode.hiddenSelections) {
+      let targets = byGroup.get(selection.group);
+      if (targets === undefined) {
+        targets = new Set(["DIRECT", "REJECT"]);
+        byGroup.set(selection.group, targets);
+      }
+      if (selection.target && !/[\u0000-\u001F\u007F]/.test(selection.target)) {
+        targets.add(selection.target);
+      }
+    }
+  }
+  return byGroup;
+}
+
+function assertControllerBoundary(
+  deployment: RouterDeployment,
+  operation: ControllerOperation,
+  allowedHiddenTargets: ReadonlyMap<string, ReadonlySet<string>>,
+): void {
   if (!isStrictLoopbackControllerUrl(deployment.controller.url)) throw new TransactionFailure("policy-boundary", operation.group, "policy-boundary-failed");
   if (operation.phase === "lock" && operation.target !== "REJECT") throw new TransactionFailure("policy-boundary", operation.group, "policy-boundary-failed");
   if (operation.phase === "hidden-read" && !operation.group.startsWith("@profile/")) throw new TransactionFailure("policy-boundary", operation.group, "policy-boundary-failed");
-  if (operation.phase === "hidden-update" && !operation.group.startsWith("@profile/")) throw new TransactionFailure("policy-boundary", operation.group, "policy-boundary-failed");
-  if (operation.phase === "hidden-update" && operation.target !== "DIRECT" && operation.target !== "REJECT" && !operation.target?.endsWith(" Stable")) {
-    throw new TransactionFailure("policy-boundary", operation.group, "policy-boundary-failed");
+  if (operation.phase === "hidden-update") {
+    if (!operation.group.startsWith("@profile/")) throw new TransactionFailure("policy-boundary", operation.group, "policy-boundary-failed");
+    const target = operation.target ?? "";
+    const groupTargets = allowedHiddenTargets.get(operation.group);
+    const validPresetTarget = target === "DIRECT" || target === "REJECT" || (Boolean(groupTargets?.has(target)) && !isForbiddenDynamicTarget(target));
+    if (!validPresetTarget) {
+      throw new TransactionFailure("policy-boundary", operation.group, "policy-boundary-failed");
+    }
   }
 }
 
+function isContainmentAbort(error: unknown): boolean {
+  return error instanceof Error && error.name === "StartupOrchestratorError";
+}
+
 async function select(api: ControllerApi, phase: "account-lock" | "hidden-update", group: string, target: string): Promise<void> {
-  try { await api.selectProxy(group, target); } catch { throw new TransactionFailure(phase, group, "api-call-failed"); }
+  try { await api.selectProxy(group, target); } catch (error: unknown) {
+    if (isContainmentAbort(error)) throw error;
+    throw new TransactionFailure(phase, group, "api-call-failed");
+  }
 }
 
 async function selected(api: ControllerApi, phase: "account-readback" | "hidden-read" | "hidden-readback", group: string): Promise<string> {
-  try { return await api.selectedProxy(group); } catch { throw new TransactionFailure(phase, group, "api-call-failed"); }
+  try { return await api.selectedProxy(group); } catch (error: unknown) {
+    if (isContainmentAbort(error)) throw error;
+    throw new TransactionFailure(phase, group, "api-call-failed");
+  }
 }
 
 async function verify(api: ControllerApi, phase: "account-readback" | "hidden-readback", group: string, target: string): Promise<void> {
@@ -125,12 +166,16 @@ export async function executeControllerTransaction(
 ): Promise<ControllerTransactionResult> {
   const operations: ControllerOperation[] = [];
   const previousHidden = new Map<string, string>();
+  const allowedHiddenTargets = allowedHiddenTargetsByGroup(plan);
   try {
-    try { await startupGate.proveProtectedPathClosed(); } catch { throw new TransactionFailure("startup-gate", undefined, "startup-gate-failed"); }
+    try { await startupGate.proveProtectedPathClosed(); } catch (gateError: unknown) {
+      if (isContainmentAbort(gateError)) throw gateError;
+      throw new TransactionFailure("startup-gate", undefined, "startup-gate-failed");
+    }
 
     const accountLocks = plan.accountProtected.map((account) => ({ phase: "lock" as const, group: account.visibleGroup, target: "REJECT" as const }));
     for (const operation of accountLocks) {
-      assertControllerBoundary(deployment, operation);
+      assertControllerBoundary(deployment, operation, allowedHiddenTargets);
       await select(api, "account-lock", operation.group, "REJECT");
       operations.push(operation);
     }
@@ -142,8 +187,8 @@ export async function executeControllerTransaction(
     for (const selection of modeSelections(plan, state)) {
       const readOperation: ControllerOperation = { phase: "hidden-read", group: selection.group };
       const operation: ControllerOperation = { phase: "hidden-update", group: selection.group, target: selection.target };
-      assertControllerBoundary(deployment, readOperation);
-      assertControllerBoundary(deployment, operation);
+      assertControllerBoundary(deployment, readOperation, allowedHiddenTargets);
+      assertControllerBoundary(deployment, operation, allowedHiddenTargets);
       const previous = await selected(api, "hidden-read", readOperation.group);
       operations.push(readOperation);
       previousHidden.set(operation.group, previous);
@@ -154,6 +199,7 @@ export async function executeControllerTransaction(
     }
     return { operations, rolledBack: false };
   } catch (error: unknown) {
+    if (isContainmentAbort(error)) throw error;
     const failure = error instanceof TransactionFailure
       ? error
       : new TransactionFailure("policy-boundary", undefined, "policy-boundary-failed");

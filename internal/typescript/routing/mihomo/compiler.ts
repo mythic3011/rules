@@ -1,4 +1,6 @@
 import { compileRoutingProfile } from "../compiler.js";
+import type { RoutingIssue } from "../issues.js";
+import { escapeRegexLiteral } from "../router-local.js";
 import type { Resolver, RoutingConfig } from "../schema.js";
 import { collectReachableRouteIds } from "./analysis.js";
 import { compileRules } from "./rules.js";
@@ -20,6 +22,10 @@ function createValidatedCompileContext(
   config: RoutingConfig,
   projection: MihomoProjectionConfig,
   profileId: string,
+  options: {
+    readonly validatedSemanticsIssues?: readonly RoutingIssue[] | undefined;
+    readonly compiledPlan?: ReturnType<typeof compileRoutingProfile> | undefined;
+  } = {},
 ): ValidatedProjectionContext {
   const issues = validateProjection(config, projection, profileId);
   if (issues.length > 0) throw new MihomoProjectionError(issues);
@@ -32,7 +38,9 @@ function createValidatedCompileContext(
     projection,
     profileId,
     profile,
-    plan: compileRoutingProfile(config, profileId),
+    plan: options.compiledPlan ?? compileRoutingProfile(config, profileId, undefined, {
+      validatedSemanticsIssues: options.validatedSemanticsIssues,
+    }),
     reachableRouteIds: collectReachableRouteIds(config),
   };
 }
@@ -115,7 +123,7 @@ function compileGroups(ctx: ValidatedProjectionContext): readonly MihomoGroup[] 
       emptyFallback: "REJECT",
       proxies: ["REJECT"],
       use: unique(Object.values(bindings)),
-      filter: `(?i)${target.approvedNodes.join("|")}`,
+      filter: `(?i)${target.approvedNodes.map(escapeRegexLiteral).join("|")}`,
     });
   }
   const profileIds = Object.keys(ctx.config.accessProfiles).sort(compare);
@@ -177,8 +185,12 @@ export function compileMihomoFragment(
   config: RoutingConfig,
   projection: MihomoProjectionConfig,
   profileId: string,
+  options: {
+    readonly validatedSemanticsIssues?: readonly RoutingIssue[] | undefined;
+    readonly compiledPlan?: ReturnType<typeof compileRoutingProfile> | undefined;
+  } = {},
 ): MihomoFragmentIR {
-  const ctx = createValidatedCompileContext(config, projection, profileId);
+  const ctx = createValidatedCompileContext(config, projection, profileId, options);
   const ir: MihomoFragmentIR = {
     metadata: compileMetadata(ctx),
     groups: compileGroups(ctx),

@@ -2,96 +2,36 @@ import { readdir, readFile } from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import { join } from "node:path";
 import YAML from "yaml";
-import { z } from "zod";
 
-import { formatIssues, type RoutingIssue } from "./issues.js";
+import type { RoutingIssue } from "./issues.js";
 import type { RoutingProject } from "./project/schema.js";
 import { routingArtifactName } from "./routing-artifacts.js";
 import {
   compileMihomoFragment,
-  renderMihomoFragment,
+  projectMihomoFragmentObject,
+  type MihomoFragmentIR,
   type MihomoProjectionConfig,
 } from "./mihomo-projection.js";
 import type { RoutingConfig } from "./schema.js";
 import { loadAndRenderShadowTemplate } from "./shadow-template.js";
+import {
+  ShadowParityManifestSchema,
+  ShadowProfileError,
+  loadShadowParityManifest,
+  shadowIssue as issue,
+  type ShadowParityManifest,
+  type ShadowRulesDelta,
+} from "./shadow-parity-manifest.js";
 
-const Name = z.string().min(1);
-const Unique = z
-  .array(Name)
-  .min(1)
-  .superRefine((items, ctx) => {
-    for (const [index, item] of items.entries())
-      if (items.indexOf(item) !== index)
-        ctx.addIssue({
-          code: "custom",
-          path: [index],
-          message: `duplicate entry: ${item}`,
-        });
-  });
-const Meta = z
-  .object({
-    surface: z.enum(["proxy-groups", "rule-providers", "rules", "dns"]),
-    reason: Name,
-    policyReference: Name,
-  })
-  .strict();
-const GroupDelta = Meta.extend({
-  surface: z.literal("proxy-groups"),
-  operation: z.literal("replace-set"),
-  remove: Unique.min(1),
-  add: Unique,
-}).strict();
-const ProviderDelta = Meta.extend({
-  surface: z.literal("rule-providers"),
-  operation: z.literal("replace-key-set"),
-  remove: Unique.min(1),
-  add: Unique,
-}).strict();
-const RulesDelta = Meta.extend({
-  surface: z.literal("rules"),
-  operation: z.literal("replace-contiguous-interval"),
-  before: Unique.length(2),
-  remove: Unique.min(1),
-  after: Name,
-  add: Unique,
-}).strict();
-const DnsDelta = Meta.extend({
-  surface: z.literal("dns"),
-  operation: z.literal("add-map-entry"),
-  map: z.literal("nameserver-policy"),
-  key: Name,
-  value: Unique,
-}).strict();
-export const ShadowParityManifestSchema = z
-  .object({
-    schemaVersion: z.literal(1),
-    deltas: z
-      .object({
-        "proxy-groups": GroupDelta,
-        "rule-providers": ProviderDelta,
-        rules: RulesDelta,
-        dns: DnsDelta,
-      })
-      .strict(),
-  })
-  .strict();
-export type ShadowParityManifest = z.infer<typeof ShadowParityManifestSchema>;
+export {
+  ShadowParityManifestSchema,
+  ShadowProfileError,
+  loadShadowParityManifest,
+  type ShadowParityManifest,
+};
 
 type JsonObject = Record<string, unknown>;
 type JsonArray = unknown[];
-export class ShadowProfileError extends Error {
-  public constructor(public readonly issues: readonly RoutingIssue[]) {
-    super(formatIssues(issues));
-    this.name = "ShadowProfileError";
-  }
-}
-function issue(
-  code: RoutingIssue["code"],
-  path: readonly (string | number)[],
-  message: string,
-): RoutingIssue {
-  return { code, path, message };
-}
 function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -145,34 +85,17 @@ function noDuplicate(
   label: string,
 ): RoutingIssue[] {
   const issues: RoutingIssue[] = [];
-  for (const [index, value] of values.entries())
-    if (values.indexOf(value) !== index)
+  const seen = new Set<string>();
+  for (const [index, value] of values.entries()) {
+    if (seen.has(value)) {
       issues.push(
         issue("schema", [...path, index], `duplicate ${label}: ${value}`),
       );
+    } else {
+      seen.add(value);
+    }
+  }
   return issues;
-}
-
-export async function loadShadowParityManifest(
-  path: string,
-): Promise<ShadowParityManifest> {
-  const document = YAML.parseDocument(await readFile(path, "utf8"), {
-    uniqueKeys: true,
-  });
-  if (document.errors.length > 0)
-    throw new ShadowProfileError(
-      document.errors.map((entry) =>
-        issue("invalid-yaml", [path], entry.message),
-      ),
-    );
-  const parsed = ShadowParityManifestSchema.safeParse(document.toJS());
-  if (!parsed.success)
-    throw new ShadowProfileError(
-      parsed.error.issues.map((entry) =>
-        issue("schema", entry.path.map(String), entry.message),
-      ),
-    );
-  return parsed.data;
 }
 
 interface LegacyBase {
@@ -184,8 +107,12 @@ interface LegacyBase {
   readonly rules: string[];
   readonly ruleProviders: JsonObject;
 }
-export async function loadLegacyRelaxedBase(path: string): Promise<LegacyBase> {
-  const document = YAML.parseDocument(await readFile(path, "utf8"), {
+export async function loadLegacyRelaxedBase(
+  path: string,
+  preloadedText?: string,
+): Promise<LegacyBase> {
+  const text = preloadedText ?? (await readFile(path, "utf8"));
+  const document = YAML.parseDocument(text, {
     uniqueKeys: true,
   });
   const issues: RoutingIssue[] = document.errors.map((entry) =>
@@ -317,16 +244,31 @@ export function validateShadowFragmentShape(fragment: unknown): void {
     ]);
   requireFragment(fragment);
 }
+function sliceEquals(
+  rules: readonly string[],
+  offset: number,
+  expected: readonly string[],
+): boolean {
+  if (offset < 0 || offset + expected.length > rules.length) return false;
+  for (let i = 0; i < expected.length; i += 1) {
+    if (rules[offset + i] !== expected[i]) return false;
+  }
+  return true;
+}
+
 function findInterval(
   rules: readonly string[],
-  delta: z.infer<typeof RulesDelta>,
+  delta: ShadowRulesDelta,
 ): readonly [number, number] {
-  const start = rules.findIndex((_, index) =>
-    equal(rules.slice(index, index + delta.remove.length), delta.remove),
-  );
+  const matches: number[] = [];
+  const limit = rules.length - delta.remove.length;
+  for (let index = 0; index <= limit; index += 1) {
+    if (sliceEquals(rules, index, delta.remove)) matches.push(index);
+  }
+  const start = matches[0] ?? -1;
   if (
     start < 0 ||
-    !equal(rules.slice(start - delta.before.length, start), delta.before) ||
+    !sliceEquals(rules, start - delta.before.length, delta.before) ||
     rules[start + delta.remove.length] !== delta.after
   )
     throw new ShadowProfileError([
@@ -336,11 +278,7 @@ function findInterval(
         "legacy AI interval does not exactly match the parity contract anchors and members",
       ),
     ]);
-  if (
-    rules.filter((_, index) =>
-      equal(rules.slice(index, index + delta.remove.length), delta.remove),
-    ).length !== 1
-  )
+  if (matches.length !== 1)
     throw new ShadowProfileError([
       issue(
         "policy-invariant",
@@ -353,19 +291,10 @@ function findInterval(
 function fragmentRoot(
   config: RoutingConfig,
   projection: MihomoProjectionConfig,
+  precompiledFragment?: MihomoFragmentIR,
 ): JsonObject {
-  const parsed = YAML.parse(
-    renderMihomoFragment(compileMihomoFragment(config, projection, "hk")),
-  ) as unknown;
-  if (!isObject(parsed))
-    throw new ShadowProfileError([
-      issue(
-        "schema",
-        ["fragment"],
-        "compiled HK fragment root must be a mapping",
-      ),
-    ]);
-  return parsed;
+  const fragmentIr = precompiledFragment ?? compileMihomoFragment(config, projection, "hk");
+  return projectMihomoFragmentObject(fragmentIr);
 }
 
 export interface ShadowParityReport {
@@ -394,14 +323,15 @@ function composeCandidateObject(
   base: LegacyBase,
   fragment: JsonObject,
   manifest: ShadowParityManifest,
-): JsonObject {
+): { readonly candidateObject: JsonObject; readonly rulesInterval: readonly [number, number] } {
   const compiled = requireFragment(fragment);
   const groupsDelta = manifest.deltas["proxy-groups"];
   const providersDelta = manifest.deltas["rule-providers"];
   const rulesDelta = manifest.deltas.rules;
   const dnsDelta = manifest.deltas.dns;
-  const groupNames = names(base.proxyGroups);
-  if (!groupsDelta.remove.every((name) => groupNames.includes(name)))
+  const groupNameSet = new Set(names(base.proxyGroups));
+  const removeGroups = new Set(groupsDelta.remove);
+  if (!groupsDelta.remove.every((name) => groupNameSet.has(name)))
     throw new ShadowProfileError([
       issue(
         "policy-invariant",
@@ -409,8 +339,9 @@ function composeCandidateObject(
         "legacy proxy-group removal set is not present",
       ),
     ]);
-  const providerKeys = Object.keys(base.ruleProviders);
-  if (!providersDelta.remove.every((key) => providerKeys.includes(key)))
+  const providerKeySet = new Set(Object.keys(base.ruleProviders));
+  const removeProviders = new Set(providersDelta.remove);
+  if (!providersDelta.remove.every((key) => providerKeySet.has(key)))
     throw new ShadowProfileError([
       issue(
         "policy-invariant",
@@ -418,7 +349,8 @@ function composeCandidateObject(
         "legacy provider removal set is not present",
       ),
     ]);
-  const [start, end] = findInterval(base.rules, rulesDelta);
+  const rulesInterval = findInterval(base.rules, rulesDelta);
+  const [start, end] = rulesInterval;
   const basePolicy = record(base.dns["nameserver-policy"] ?? {}, [
     "dns",
     "nameserver-policy",
@@ -429,31 +361,34 @@ function composeCandidateObject(
     "nameserver-policy",
   ]);
   return {
-    ...clone(base.staticTopLevel),
-    "proxy-providers": clone(base.proxyProviders),
-    dns: {
-      ...clone(base.dns),
-      "nameserver-policy": { ...clone(basePolicy), ...clone(fragmentPolicy) },
-    },
-    "proxy-groups": [
-      ...base.proxyGroups.filter(
-        (group) => !groupsDelta.remove.includes(named(group) ? group.name : ""),
-      ),
-      ...clone(compiled.groups),
-    ],
-    rules: [
-      ...base.rules.slice(0, start),
-      ...clone(compiled.rules),
-      ...base.rules.slice(end),
-    ],
-    "rule-providers": {
-      ...Object.fromEntries(
-        Object.entries(base.ruleProviders).filter(
-          ([key]) => !providersDelta.remove.includes(key),
+    candidateObject: {
+      ...clone(base.staticTopLevel),
+      "proxy-providers": clone(base.proxyProviders),
+      dns: {
+        ...clone(base.dns),
+        "nameserver-policy": { ...clone(basePolicy), ...clone(fragmentPolicy) },
+      },
+      "proxy-groups": [
+        ...base.proxyGroups.filter(
+          (group) => !removeGroups.has(named(group) ? group.name : ""),
         ),
-      ),
-      ...clone(compiled.providers),
+        ...clone(compiled.groups),
+      ],
+      rules: [
+        ...base.rules.slice(0, start),
+        ...clone(compiled.rules),
+        ...base.rules.slice(end),
+      ],
+      "rule-providers": {
+        ...Object.fromEntries(
+          Object.entries(base.ruleProviders).filter(
+            ([key]) => !removeProviders.has(key),
+          ),
+        ),
+        ...clone(compiled.providers),
+      },
     },
+    rulesInterval,
   };
 }
 function parseCandidate(value: string): JsonObject {
@@ -470,6 +405,7 @@ function exactDeltaIssues(
   candidate: JsonObject,
   fragment: JsonObject,
   manifest: ShadowParityManifest,
+  cachedRulesInterval?: readonly [number, number],
 ): RoutingIssue[] {
   const issues: RoutingIssue[] = [];
   const compiled = requireFragment(fragment);
@@ -501,8 +437,9 @@ function exactDeltaIssues(
       ),
     );
   const gd = manifest.deltas["proxy-groups"];
+  const gdRemoveSet = new Set(gd.remove);
   const preservedGroups = base.proxyGroups.filter(
-    (group) => !gd.remove.includes(named(group) ? group.name : ""),
+    (group) => !gdRemoveSet.has(named(group) ? group.name : ""),
   );
   const expectedGroups = [...names(preservedGroups), ...names(compiled.groups)];
   const actualGroupNames = names(groups);
@@ -531,9 +468,10 @@ function exactDeltaIssues(
       ),
     );
   const pd = manifest.deltas["rule-providers"];
+  const pdRemoveSet = new Set(pd.remove);
   const expectedProviderKeys = [
     ...Object.keys(base.ruleProviders).filter(
-      (key) => !pd.remove.includes(key),
+      (key) => !pdRemoveSet.has(key),
     ),
     ...Object.keys(compiled.providers),
   ].sort();
@@ -564,7 +502,7 @@ function exactDeltaIssues(
         ),
       );
   for (const [key, value] of Object.entries(base.ruleProviders))
-    if (!pd.remove.includes(key) && !equal(providers[key], value))
+    if (!pdRemoveSet.has(key) && !equal(providers[key], value))
       issues.push(
         issue(
           "policy-invariant",
@@ -573,7 +511,7 @@ function exactDeltaIssues(
         ),
       );
   const rd = manifest.deltas.rules;
-  const [start, end] = findInterval(base.rules, rd);
+  const [start, end] = cachedRulesInterval ?? findInterval(base.rules, rd);
   const expectedRules = [
     ...base.rules.slice(0, start),
     ...compiled.rules,
@@ -701,8 +639,9 @@ function validateParity(
   candidate: JsonObject,
   fragment: JsonObject,
   manifest: ShadowParityManifest,
+  cachedRulesInterval?: readonly [number, number],
 ): ShadowParityReport {
-  const issues = exactDeltaIssues(base, candidate, fragment, manifest);
+  const issues = exactDeltaIssues(base, candidate, fragment, manifest, cachedRulesInterval);
   const baseKeys = Object.keys(base.root).sort();
   const candidateKeys = Object.keys(candidate).sort();
   if (!equal(baseKeys, candidateKeys))
@@ -775,6 +714,10 @@ export async function composeShadowProfile(
   basePath: string,
   parityManifest: ShadowParityManifest,
   templatePath: string,
+  options: {
+    readonly preloadedBaseText?: string;
+    readonly precompiledFragment?: MihomoFragmentIR;
+  } = {},
 ): Promise<ShadowProfileResult> {
   const checkedManifest = ShadowParityManifestSchema.safeParse(parityManifest);
   if (!checkedManifest.success)
@@ -783,12 +726,13 @@ export async function composeShadowProfile(
         issue("schema", entry.path.map(String), entry.message),
       ),
     );
-  const base = await loadLegacyRelaxedBase(basePath);
-  const fragment = fragmentRoot(config, projection);
+  const base = await loadLegacyRelaxedBase(basePath, options.preloadedBaseText);
+  const fragment = fragmentRoot(config, projection, options.precompiledFragment);
   const compiled = requireFragment(fragment);
   const removed = new Set(checkedManifest.data.deltas["proxy-groups"].remove);
+  const compiledGroupNames = new Set(names(compiled.groups));
   const collision = names(base.proxyGroups).filter(
-    (name) => !removed.has(name) && names(compiled.groups).includes(name),
+    (name) => !removed.has(name) && compiledGroupNames.has(name),
   );
   if (collision.length > 0)
     throw new ShadowProfileError(
@@ -800,7 +744,7 @@ export async function composeShadowProfile(
         ),
       ),
     );
-  const candidateObject = composeCandidateObject(
+  const { candidateObject, rulesInterval } = composeCandidateObject(
     base,
     fragment,
     checkedManifest.data,
@@ -840,6 +784,7 @@ export async function composeShadowProfile(
       parseCandidate(candidateYaml),
       fragment,
       checkedManifest.data,
+      rulesInterval,
     ),
   };
 }

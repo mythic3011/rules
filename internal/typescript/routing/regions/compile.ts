@@ -51,11 +51,11 @@ function pushEvidence(
 
 function compileTerms(region: RegionRecord): string {
   const parts = [
-    ...region.match.flags,
-    ...region.match.aliases,
-    ...region.match.cities,
+    ...region.match.flags.map(escapeRegex),
+    ...region.match.aliases.map(escapeRegex),
+    ...region.match.cities.map(escapeRegex),
     ...region.match.prefixes.map(prefixPattern),
-    ...region.match.airportCodes,
+    ...region.match.airportCodes.map(escapeRegex),
   ];
   return uniquePreserve(parts).join("|");
 }

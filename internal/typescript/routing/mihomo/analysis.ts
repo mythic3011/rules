@@ -14,6 +14,13 @@ export function collectReachableRouteIds(config: RoutingConfig): ReadonlySet<str
     for (const endpoints of Object.values(accessProfile.endpointOverrides)) for (const routeId of Object.values(endpoints)) reachableRouteIds.add(routeId);
   }
   for (const dnsProfile of Object.values(config.dns.profiles)) {
+    for (const resolver of [
+      ...dnsProfile.defaultNameserver,
+      ...dnsProfile.proxyServerNameserver,
+      ...dnsProfile.nameserver,
+    ]) {
+      if (resolver.viaRoute !== undefined) reachableRouteIds.add(resolver.viaRoute);
+    }
     for (const policy of Object.values(dnsProfile.servicePolicies)) {
       for (const resolver of policy.resolvers) {
         if (resolver.viaRoute !== undefined) reachableRouteIds.add(resolver.viaRoute);

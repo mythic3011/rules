@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import { join } from "node:path";
 
+import type { BuildSession } from "./build-session.js";
 import { compileRoutingProfile } from "./compiler.js";
 import { formatIssues, type RoutingIssue } from "./issues.js";
 import { compileMihomoFragment, renderMihomoFragment, type MihomoProjectionConfig } from "./mihomo-projection.js";
@@ -58,15 +59,25 @@ export function expectedRoutingArtifacts(
   config: RoutingConfig,
   projection: MihomoProjectionConfig,
   project: RoutingProject,
+  session?: BuildSession,
 ): ReadonlyMap<string, string> {
   const artifacts = new Map<string, string>();
   for (const profileId of Object.keys(config.accessProfiles).sort(compare)) {
-    artifacts.set(routingArtifactName(project, "profile-plan", profileId), `${JSON.stringify(compileRoutingProfile(config, profileId), null, 2)}\n`);
-    artifacts.set(routingArtifactName(project, "mihomo-fragment", profileId), renderMihomoFragment(compileMihomoFragment(config, projection, profileId)));
+    const plan = session ? session.compileProfile(config, profileId) : compileRoutingProfile(config, profileId);
+    const fragment = session
+      ? session.compileMihomo(config, projection, profileId)
+      : compileMihomoFragment(config, projection, profileId);
+    artifacts.set(routingArtifactName(project, "profile-plan", profileId), `${JSON.stringify(plan, null, 2)}\n`);
+    artifacts.set(routingArtifactName(project, "mihomo-fragment", profileId), renderMihomoFragment(fragment));
   }
-  artifacts.set(routingArtifactName(project, "controller-plan"), `${JSON.stringify(compileControllerPlan(config, projection), null, 2)}\n`);
+  artifacts.set(routingArtifactName(project, "controller-plan"), `${JSON.stringify(compileControllerPlan(config, projection, session), null, 2)}\n`);
   artifacts.set(routingArtifactName(project, "firewall-semantic-plan"), renderFirewallSemanticPlan(compileFirewallSemanticPlan(config)));
-  artifacts.set(routingArtifactName(project, "ini-mvp-plan"), `${JSON.stringify(compileIniMvpPlan(config, projection), null, 2)}\n`);
+  const iniProfileId = projection.iniMvp.profile;
+  const iniPlan = session ? session.compileProfile(config, iniProfileId) : undefined;
+  artifacts.set(
+    routingArtifactName(project, "ini-mvp-plan"),
+    `${JSON.stringify(compileIniMvpPlan(config, projection, iniPlan ? { compiledPlan: iniPlan } : {}), null, 2)}\n`,
+  );
   return artifacts;
 }
 

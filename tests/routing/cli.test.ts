@@ -72,3 +72,17 @@ test("materialize-private CLI returns structured redacted failure output", async
     );
   });
 });
+
+test("materialize-private CLI redacts malformed router-local JSON contents", async () => {
+  await withTempDirectory("private-materializer-bad-json-", async (directory) => {
+    const deployment = join(directory, "deployment.json");
+    const egress = join(directory, "egress.json");
+    const output = join(directory, "local", "ai-routing", "private.yaml");
+    await writeFile(deployment, '{"secret":"SENTINEL_RAW_JSON_LEAK",');
+    await writeFile(egress, "{}");
+    const result = await runPrivateMaterializeCli(deployment, egress, output);
+    assert.notEqual(result.exitCode, 0);
+    assert.match(result.stderr, /malformed/i);
+    assert.doesNotMatch(`${result.stdout}${result.stderr}`, /SENTINEL_RAW_JSON_LEAK/);
+  });
+});

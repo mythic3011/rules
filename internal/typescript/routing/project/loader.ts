@@ -5,7 +5,7 @@ import YAML from "yaml";
 import { formatIssues, type RoutingIssue } from "../issues.js";
 import { loadRoutingConfig } from "../loader.js";
 import { loadMihomoProjectionConfig, type MihomoProjectionConfig } from "../mihomo-projection.js";
-import { loadShadowParityManifest, type ShadowParityManifest } from "../shadow-profile.js";
+import { loadShadowParityManifest, type ShadowParityManifest } from "../shadow-parity-manifest.js";
 import { type RoutingConfig } from "../schema.js";
 import { RoutingProjectDocumentSchema, type RoutingProject, type RoutingProjectDocument } from "./schema.js";
 

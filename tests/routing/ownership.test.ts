@@ -16,8 +16,17 @@ import { ROOT } from "#routing-test/support/paths.js";
 const GCS = "storage.googleapis.com";
 const GCS_RULE = `DOMAIN,${GCS}`;
 const OAUTH2 = "oauth2.googleapis.com";
-const PINNED_ANTHROPIC_REVISION = "d07cac190c33e7914ba7adaf7e7c14298fba7024";
+const EXCERPT_ANTHROPIC_REVISION = "d07cac190c33e7914ba7adaf7e7c14298fba7024";
+const COMMIT_SHA_RE = /^[0-9a-f]{40}$/;
 const PINNED_ANTHROPIC_PATH = "rules/clash/anthropic.yaml";
+const UPSTREAM_MANIFEST_PATH = join(
+  ROOT,
+  "internal",
+  "config",
+  "ai-routing",
+  "sources",
+  "upstream-sources.json",
+);
 const DUMP_EXCERPT = join(
   ROOT,
   "tests",
@@ -25,6 +34,15 @@ const DUMP_EXCERPT = join(
   "routing",
   "vpsdance-anthropic.third-party.excerpt.yaml",
 );
+
+async function loadPinnedVpsdanceRevision(): Promise<string> {
+  const manifest = JSON.parse(await readFile(UPSTREAM_MANIFEST_PATH, "utf8")) as {
+    sources?: { vpsdance?: { revision?: string } };
+  };
+  const revision = manifest.sources?.vpsdance?.revision ?? "";
+  assert.match(revision, COMMIT_SHA_RE);
+  return revision;
+}
 
 test("shared GCS backend is owned by Flow Music, not the Anthropic dump", async () => {
   const { project, config, projection } = await loadCanonicalInputs();
@@ -75,8 +93,9 @@ test("shared GCS backend is owned by Flow Music, not the Anthropic dump", async 
 
 test("pinned Anthropic dump claims storage.googleapis.com as a third-party host", async () => {
   const { projection } = await loadCanonicalInputs();
+  const manifestRevision = await loadPinnedVpsdanceRevision();
   const excerpt = await readFile(DUMP_EXCERPT, "utf8");
-  assert.match(excerpt, new RegExp(`revision: ${PINNED_ANTHROPIC_REVISION}`));
+  assert.match(excerpt, new RegExp(`revision: ${EXCERPT_ANTHROPIC_REVISION}`));
   assert.match(excerpt, /DOMAIN-SUFFIX,anthropic\.com/);
   assert.match(excerpt, /DOMAIN-SUFFIX,claude\.ai/);
   assert.match(excerpt, /DOMAIN,storage\.googleapis\.com/);
@@ -86,12 +105,14 @@ test("pinned Anthropic dump claims storage.googleapis.com as a third-party host"
   const vpsdance = projection.sources.vpsdance;
   const claudeProvider = projection.ruleProviders.AI_Claude_Classical;
   assert.ok(vpsdance !== undefined && claudeProvider !== undefined);
-  assert.equal(vpsdance.revision, PINNED_ANTHROPIC_REVISION);
+  assert.match(vpsdance.revision, COMMIT_SHA_RE);
+  assert.equal(vpsdance.revision, manifestRevision);
   assert.equal(claudeProvider.path, PINNED_ANTHROPIC_PATH);
 });
 
 test("INI first-match sends storage to Flow Music and keeps one Claude provider URL", async () => {
   const { config, projection } = await loadCanonicalInputs();
+  const manifestRevision = await loadPinnedVpsdanceRevision();
   const plan = compileIniMvpPlan(config, projection);
   const vpsdance = projection.sources.vpsdance;
   const localRules = projection.sources["local-rules"];
@@ -115,7 +136,7 @@ test("INI first-match sends storage to Flow Music and keeps one Claude provider 
   );
   assert.equal(
     claudeRule.url,
-    `${vpsdance.rawBaseUrl}/${PINNED_ANTHROPIC_REVISION}/${PINNED_ANTHROPIC_PATH}`,
+    `${vpsdance.rawBaseUrl}/${manifestRevision}/${PINNED_ANTHROPIC_PATH}`,
   );
   const remoteUrls = [...plan.rules.beforeLegacy, ...plan.rules.afterLegacy]
     .filter((rule) => rule.kind === "remote-classical")

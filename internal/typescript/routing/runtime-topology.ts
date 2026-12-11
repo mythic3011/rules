@@ -1,13 +1,20 @@
+import { isIPv4, isIPv6 } from "node:net";
 import { z } from "zod";
 
 import { formatIssues, type RoutingIssue } from "./issues.js";
 import type { FirewallSemanticPlan } from "./runtime-plan.js";
 
 const Name = z.string().regex(/^[A-Za-z0-9_.:-]+$/);
-const HostV4 = z.string().regex(/^(?:25[0-5]|2[0-4][0-9]|1?[0-9][0-9]?)(?:\.(?:25[0-5]|2[0-4][0-9]|1?[0-9][0-9]?)){3}\/32$/);
-const HostV6 = z.string().regex(/^[0-9A-Fa-f:]+\/128$/);
-const IPv4 = z.string().regex(/^(?:25[0-5]|2[0-4][0-9]|1?[0-9][0-9]?)(?:\.(?:25[0-5]|2[0-4][0-9]|1?[0-9][0-9]?)){3}$/);
-const IPv6 = z.string().regex(/^[0-9A-Fa-f:]+$/);
+const HostV4 = z.string().refine((value) => {
+  const parts = value.split("/");
+  return parts.length === 2 && parts[1] === "32" && isIPv4(parts[0] ?? "");
+}, "must be an IPv4 /32 host CIDR");
+const HostV6 = z.string().refine((value) => {
+  const parts = value.split("/");
+  return parts.length === 2 && parts[1] === "128" && isIPv6(parts[0] ?? "");
+}, "must be an IPv6 /128 host CIDR");
+const IPv4 = z.string().refine((value) => isIPv4(value), "must be a valid IPv4 address");
+const IPv6 = z.string().refine((value) => isIPv6(value), "must be a valid IPv6 address");
 const Mark = z.string().regex(/^0x[0-9a-fA-F]+$/);
 
 export const RuntimeTopologySchema = z.object({

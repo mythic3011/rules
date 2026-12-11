@@ -1,14 +1,7 @@
 import type { RoutingIssue } from "./issues.js";
 import { canonicalServiceIdFromLegacy } from "./migration-adapter.js";
+import { isForbiddenDynamicTarget } from "./router-local.js";
 import type { RouteTarget, RoutingConfig } from "./schema.js";
-
-const FORBIDDEN_ACCOUNT_GROUP_TOKENS = [
-  "DIRECT",
-  "COMPATIBLE",
-  "fallback",
-  "url-test",
-  "load-balance",
-];
 
 function issue(
   code: RoutingIssue["code"],
@@ -58,11 +51,38 @@ export function isAccountSafeTarget(target: RouteTarget): boolean {
   if (target.kind !== "pinned-egress" && target.kind !== "region-stable") {
     return false;
   }
-  const group = target.group.toLowerCase();
-  return !FORBIDDEN_ACCOUNT_GROUP_TOKENS.some((token) => group.includes(token.toLowerCase()));
+  return !isForbiddenDynamicTarget(target.group);
 }
 
-function effectiveEndpointRoute(
+export function resolveEffectiveServiceRouteId(
+  config: RoutingConfig,
+  profileId: string | undefined,
+  serviceId: string,
+): string {
+  const service = config.services[serviceId];
+  if (service === undefined) {
+    return "";
+  }
+  const protection = config.protectionClasses[service.protectionClass];
+  if (protection?.kind === "account-protected") {
+    return "reject";
+  }
+  if (profileId !== undefined) {
+    const profile = config.accessProfiles[profileId];
+    if (profile !== undefined) {
+      const override = profile.serviceOverrides[serviceId];
+      if (override !== undefined) {
+        return override;
+      }
+      if (service.selector.kind === "profile-aware") {
+        return profile.defaultRoute;
+      }
+    }
+  }
+  return service.defaultRoute;
+}
+
+export function resolveEffectiveEndpointRouteId(
   config: RoutingConfig,
   profileId: string | undefined,
   serviceId: string,
@@ -76,6 +96,10 @@ function effectiveEndpointRoute(
   if (endpoint === undefined) {
     return "";
   }
+  const protection = config.protectionClasses[service.protectionClass];
+  if (protection?.kind === "account-protected") {
+    return "reject";
+  }
   if (profileId !== undefined) {
     const profile = config.accessProfiles[profileId];
     const endpointOverride = profile?.endpointOverrides[serviceId]?.[endpointId];
@@ -86,25 +110,10 @@ function effectiveEndpointRoute(
   if (endpoint.routeOverride !== undefined) {
     return endpoint.routeOverride;
   }
-  if (profileId !== undefined) {
-    const serviceOverride = config.accessProfiles[profileId]?.serviceOverrides[serviceId];
-    if (serviceOverride !== undefined) {
-      return serviceOverride;
-    }
-    const protection = config.protectionClasses[service.protectionClass];
-    if (protection?.kind !== "account-protected") {
-      const profileDefault = config.accessProfiles[profileId]?.defaultRoute;
-      if (profileDefault !== undefined) {
-        return profileDefault;
-      }
-    }
-  }
-  return service.defaultRoute;
+  return resolveEffectiveServiceRouteId(config, profileId, serviceId);
 }
 
-export function validateRoutingSemantics(config: RoutingConfig): RoutingIssue[] {
-  const issues: RoutingIssue[] = [];
-
+function validateRouteTargets(config: RoutingConfig, issues: RoutingIssue[]): void {
   for (const [routeId, target] of Object.entries(config.routeTargets)) {
     if (target.kind !== "pinned-egress") {
       continue;
@@ -114,14 +123,16 @@ export function validateRoutingSemantics(config: RoutingConfig): RoutingIssue[] 
       issues.push(issue("policy-invariant", ["routeTargets", routeId, "approvedNodes"], "approvedNodes must be unique"));
     }
     for (const [index, node] of target.approvedNodes.entries()) {
-      if (["DIRECT", "COMPATIBLE", "REJECT"].includes(node.toUpperCase())) {
+      if (/^(?:DIRECT|COMPATIBLE|REJECT)$/i.test(node) || isForbiddenDynamicTarget(node)) {
         issues.push(
-          issue("policy-invariant", ["routeTargets", routeId, "approvedNodes", index], "approvedNodes cannot contain a built-in fallback target"),
+          issue("policy-invariant", ["routeTargets", routeId, "approvedNodes", index], "approvedNodes cannot contain a built-in fallback or dynamic target"),
         );
       }
     }
   }
+}
 
+function validateProtectionClasses(config: RoutingConfig, issues: RoutingIssue[]): void {
   for (const [classId, protection] of Object.entries(config.protectionClasses)) {
     if (protection.kind !== "account-protected") {
       continue;
@@ -130,7 +141,9 @@ export function validateRoutingSemantics(config: RoutingConfig): RoutingIssue[] 
       issues.push(issue("policy-invariant", ["protectionClasses", classId, "resetOn"], "account-protected resetOn values must be unique"));
     }
   }
+}
 
+function validateServices(config: RoutingConfig, issues: RoutingIssue[]): void {
   for (const [serviceId, service] of Object.entries(config.services)) {
     const servicePath = ["services", serviceId] as const;
     const protection = config.protectionClasses[service.protectionClass];
@@ -257,11 +270,36 @@ export function validateRoutingSemantics(config: RoutingConfig): RoutingIssue[] 
       }
     }
   }
+}
 
+function validateProfileRouteOverride(
+  config: RoutingConfig,
+  serviceId: string,
+  routeId: string,
+  path: readonly (string | number)[],
+  target: RouteTarget | undefined,
+  issues: RoutingIssue[],
+  endpointGenericMessage: string,
+): boolean {
+  const service = config.services[serviceId];
+  if (service === undefined) {
+    issues.push(issue("missing-reference", path, `service ${serviceId} does not exist`));
+    return false;
+  }
+  if (!service.allowedRoutes.includes(routeId)) {
+    issues.push(issue("policy-invariant", path, "route is not allowed for this service"));
+  }
+  const protection = config.protectionClasses[service.protectionClass];
+  if (protection?.kind === "account-protected" && target !== undefined && !isAccountSafeTarget(target)) {
+    issues.push(issue("policy-invariant", path, endpointGenericMessage));
+  }
+  return true;
+}
+
+function validateAccessProfiles(config: RoutingConfig, issues: RoutingIssue[]): void {
   for (const [profileId, profile] of Object.entries(config.accessProfiles)) {
     const profileDefault = validateRouteRef(config, profile.defaultRoute, ["accessProfiles", profileId, "defaultRoute"], issues);
     for (const [serviceId, service] of Object.entries(config.services)) {
-      const protection = config.protectionClasses[service.protectionClass];
       if (service.selector.kind !== "profile-aware" || profile.serviceOverrides[serviceId] !== undefined) {
         continue;
       }
@@ -276,21 +314,17 @@ export function validateRoutingSemantics(config: RoutingConfig): RoutingIssue[] 
       }
     }
     for (const [serviceId, routeId] of Object.entries(profile.serviceOverrides)) {
-      const service = config.services[serviceId];
-      const target = validateRouteRef(config, routeId, ["accessProfiles", profileId, "serviceOverrides", serviceId], issues);
-      if (service === undefined) {
-        issues.push(issue("missing-reference", ["accessProfiles", profileId, "serviceOverrides", serviceId], `service ${serviceId} does not exist`));
-        continue;
-      }
-      if (!service.allowedRoutes.includes(routeId)) {
-        issues.push(issue("policy-invariant", ["accessProfiles", profileId, "serviceOverrides", serviceId], "route is not allowed for this service"));
-      }
-      const protection = config.protectionClasses[service.protectionClass];
-      if (protection?.kind === "account-protected" && target !== undefined && !isAccountSafeTarget(target)) {
-        issues.push(
-          issue("policy-invariant", ["accessProfiles", profileId, "serviceOverrides", serviceId], "access profiles cannot override an account-protected service to a generic route"),
-        );
-      }
+      const path = ["accessProfiles", profileId, "serviceOverrides", serviceId] as const;
+      const target = validateRouteRef(config, routeId, path, issues);
+      validateProfileRouteOverride(
+        config,
+        serviceId,
+        routeId,
+        path,
+        target,
+        issues,
+        "access profiles cannot override an account-protected service to a generic route",
+      );
     }
     for (const [serviceId, endpoints] of Object.entries(profile.endpointOverrides)) {
       const service = config.services[serviceId];
@@ -302,19 +336,23 @@ export function validateRoutingSemantics(config: RoutingConfig): RoutingIssue[] 
         const path = ["accessProfiles", profileId, "endpointOverrides", serviceId, endpointId] as const;
         const target = validateRouteRef(config, routeId, path, issues);
         if (service.endpoints[endpointId] === undefined) {
-          issues.push(issue("missing-reference", ["accessProfiles", profileId, "endpointOverrides", serviceId, endpointId], `endpoint ${endpointId} does not exist`));
+          issues.push(issue("missing-reference", path, `endpoint ${endpointId} does not exist`));
         }
-        if (!service.allowedRoutes.includes(routeId)) {
-          issues.push(issue("policy-invariant", path, "route is not allowed for this service"));
-        }
-        const protection = config.protectionClasses[service.protectionClass];
-        if (protection?.kind === "account-protected" && target !== undefined && !isAccountSafeTarget(target)) {
-          issues.push(issue("policy-invariant", path, "access profiles cannot override an account-protected endpoint to a generic route"));
-        }
+        validateProfileRouteOverride(
+          config,
+          serviceId,
+          routeId,
+          path,
+          target,
+          issues,
+          "access profiles cannot override an account-protected endpoint to a generic route",
+        );
       }
     }
   }
+}
 
+function validateSessionEndpoints(config: RoutingConfig, issues: RoutingIssue[]): void {
   const endpointProfiles = [undefined, ...Object.keys(config.accessProfiles)];
   for (const [serviceId, service] of Object.entries(config.services)) {
     for (const [endpointId, endpoint] of Object.entries(service.endpoints)) {
@@ -322,7 +360,7 @@ export function validateRoutingSemantics(config: RoutingConfig): RoutingIssue[] 
         continue;
       }
       for (const profileId of endpointProfiles) {
-        const routeId = effectiveEndpointRoute(config, profileId, serviceId, endpointId);
+        const routeId = resolveEffectiveEndpointRouteId(config, profileId, serviceId, endpointId);
         const target = validateRouteRef(config, routeId, ["services", serviceId, "endpoints", endpointId], issues);
         if (target?.kind === "region-auto") {
           issues.push(
@@ -336,7 +374,9 @@ export function validateRoutingSemantics(config: RoutingConfig): RoutingIssue[] 
       }
     }
   }
+}
 
+function validateDnsProfiles(config: RoutingConfig, issues: RoutingIssue[]): void {
   if (config.dns.profiles[config.dns.defaultProfile] === undefined) {
     issues.push(issue("missing-reference", ["dns", "defaultProfile"], `DNS profile ${config.dns.defaultProfile} does not exist`));
   }
@@ -414,7 +454,16 @@ export function validateRoutingSemantics(config: RoutingConfig): RoutingIssue[] 
       }
     }
   }
+}
 
+export function validateRoutingSemantics(config: RoutingConfig): RoutingIssue[] {
+  const issues: RoutingIssue[] = [];
+  validateRouteTargets(config, issues);
+  validateProtectionClasses(config, issues);
+  validateServices(config, issues);
+  validateAccessProfiles(config, issues);
+  validateSessionEndpoints(config, issues);
+  validateDnsProfiles(config, issues);
   issues.push(...validateSharedBackends(config));
   return issues;
 }

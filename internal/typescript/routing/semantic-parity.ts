@@ -252,14 +252,17 @@ function parseCatalog(value: unknown, path: string): Map<string, CatalogServiceF
   return catalog;
 }
 
-export async function loadLegacyParityArtifacts(project: RoutingProject): Promise<LegacyParityArtifacts> {
+export async function loadLegacyParityArtifacts(
+  project: RoutingProject,
+  preloadedRelaxedYaml?: string,
+): Promise<LegacyParityArtifacts> {
   const repoRoot = resolve(project.projectDirectory, "../../..");
   const relaxedPath = project.legacyRelaxedBase;
   const strictPath = join(dirname(relaxedPath), "Custom_Clash_AI_Strict.yaml");
   const iniPath = join(repoRoot, "cfg", "Custom_Clash_AI.ini");
   const hostPath = join(repoRoot, "rule", "host.txt");
   const [relaxedYaml, strictYaml, ini, hostTxt, catalogRaw, regions] = await Promise.all([
-    readFile(relaxedPath, "utf8"),
+    preloadedRelaxedYaml !== undefined ? Promise.resolve(preloadedRelaxedYaml) : readFile(relaxedPath, "utf8"),
     readFile(strictPath, "utf8"),
     readFile(iniPath, "utf8"),
     readFile(hostPath, "utf8"),
@@ -382,23 +385,89 @@ function sameJson(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function payloadContainsDomain(payload: readonly string[], domain: string): boolean {
-  return payload.some((line) => line.includes(domain));
+function splitTopLevelCsv(rule: string): string[] {
+  const fields: string[] = [];
+  let start = 0;
+  let depth = 0;
+  for (let index = 0; index < rule.length; index += 1) {
+    const code = rule.charCodeAt(index);
+    if (code === 40) depth += 1;
+    else if (code === 41 && depth > 0) depth -= 1;
+    else if (code === 44 && depth === 0) {
+      fields.push(rule.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  fields.push(rule.slice(start).trim());
+  return fields;
 }
 
-export function deriveLegacyEffectiveConsumer(
-  relaxedYaml: string,
+function stripOuterParens(value: string): string {
+  let text = value.trim();
+  while (text.startsWith("(") && text.endsWith(")")) {
+    let depth = 0;
+    let balanced = true;
+    for (let i = 0; i < text.length; i += 1) {
+      if (text.charCodeAt(i) === 40) depth += 1;
+      else if (text.charCodeAt(i) === 41) depth -= 1;
+      if (depth === 0 && i < text.length - 1) {
+        balanced = false;
+        break;
+      }
+    }
+    if (!balanced || depth !== 0) break;
+    text = text.slice(1, -1).trim();
+  }
+  return text;
+}
+
+function splitTopLevelClauses(body: string): string[] {
+  const inner = stripOuterParens(body);
+  return splitTopLevelCsv(inner).map(stripOuterParens).filter((clause) => clause.length > 0);
+}
+
+export function payloadRuleMatchesDomain(line: string, domain: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith("#")) return false;
+  const fields = splitTopLevelCsv(stripOuterParens(trimmed));
+  if (fields.length < 2) return false;
+  const kind = (fields[0] ?? "").toUpperCase();
+  const target = (fields[1] ?? "").replace(/^['"]|['"]$/g, "").toLowerCase();
+  const dom = domain.trim().toLowerCase();
+  if (!dom) return false;
+  if (kind === "DOMAIN") return target === dom;
+  if (kind === "DOMAIN-SUFFIX") return dom === target || dom.endsWith(`.${target}`);
+  if (kind === "DOMAIN-KEYWORD") return target.length > 0 && dom.includes(target);
+  if (kind === "DOMAIN-REGEX") {
+    try {
+      return new RegExp(fields[1] ?? "", "i").test(dom);
+    } catch {
+      return false;
+    }
+  }
+  if (kind === "NOT") return false;
+  if (kind === "AND" || kind === "OR") {
+    return splitTopLevelClauses(fields[1] ?? "").some((clause) => payloadRuleMatchesDomain(clause, dom));
+  }
+  return false;
+}
+
+function payloadContainsDomain(payload: readonly string[], domain: string): boolean {
+  return payload.some((line) => payloadRuleMatchesDomain(line, domain));
+}
+
+export function deriveLegacyEffectiveConsumerFromProfile(
+  profile: ParsedYamlProfile,
   catalog: ReadonlyMap<string, CatalogServiceFacts>,
   domain: string,
 ): string | undefined {
-  const profile = parseYamlProfile(relaxedYaml, "cfg/yaml/Custom_Clash_AI.yaml");
   const providerToService = new Map<string, string>();
   for (const [serviceId, record] of catalog) {
     providerToService.set(record.providerKey, serviceId);
   }
   for (const rule of profile.rules) {
-    const parts = rule.split(",");
-    if (parts[0] !== "RULE-SET") continue;
+    const parts = splitTopLevelCsv(rule);
+    if (parts[0]?.toUpperCase() !== "RULE-SET") continue;
     const provider = parts[1];
     if (provider === undefined) continue;
     const serviceId = providerToService.get(provider);
@@ -409,6 +478,15 @@ export function deriveLegacyEffectiveConsumer(
     }
   }
   return undefined;
+}
+
+export function deriveLegacyEffectiveConsumer(
+  relaxedYaml: string,
+  catalog: ReadonlyMap<string, CatalogServiceFacts>,
+  domain: string,
+): string | undefined {
+  const profile = parseYamlProfile(relaxedYaml, "cfg/yaml/Custom_Clash_AI.yaml");
+  return deriveLegacyEffectiveConsumerFromProfile(profile, catalog, domain);
 }
 
 function compareCandidateShape(
@@ -482,10 +560,12 @@ function compareCandidateShape(
 function ruleSourceFromYaml(rules: readonly string[], group: string): readonly string[] {
   const kinds = new Set<string>();
   for (const rule of rules) {
-    const parts = rule.split(",");
-    if (parts.at(-1) !== group) continue;
-    if (parts[0] === "GEOSITE") kinds.add("geosite");
-    if (parts[0] === "RULE-SET") kinds.add("payload-ruleset");
+    const parts = splitTopLevelCsv(rule);
+    const target = parts.at(-1)?.toLowerCase() === "no-resolve" ? parts.at(-2) : parts.at(-1);
+    if (target !== group) continue;
+    const kind = parts[0]?.toUpperCase();
+    if (kind === "GEOSITE") kinds.add("geosite");
+    if (kind === "RULE-SET") kinds.add("payload-ruleset");
   }
   return [...kinds].sort(compareId);
 }
@@ -528,7 +608,7 @@ export function compareSemanticParity(
     .sort(([left], [right]) => compareId(left, right))
     .flatMap(([backendId, backend]) =>
       backend.domains.map((domain) => {
-        const derived = deriveLegacyEffectiveConsumer(artifacts.relaxedYaml, artifacts.catalog, domain);
+        const derived = deriveLegacyEffectiveConsumerFromProfile(relaxed, artifacts.catalog, domain);
         const declared = backend.legacyEffectiveConsumer;
         const ok = declared === derived;
         if (!ok) {
@@ -845,6 +925,7 @@ export function semanticParityIssues(report: SemanticParityReport): RoutingIssue
 export async function buildSemanticParityReport(
   config: RoutingConfig,
   project: RoutingProject,
+  preloadedRelaxedYaml?: string,
 ): Promise<SemanticParityReport> {
-  return compareSemanticParity(config, await loadLegacyParityArtifacts(project));
+  return compareSemanticParity(config, await loadLegacyParityArtifacts(project, preloadedRelaxedYaml));
 }

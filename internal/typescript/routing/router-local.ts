@@ -1,13 +1,31 @@
 import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
 import { z } from "zod";
 
 import { formatIssues, type RoutingIssue } from "./issues.js";
 import type { ControllerPlan } from "./runtime-plan.js";
 
+const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F]/;
+const FORBIDDEN_BUILTIN_NODE_RE = /^(?:DIRECT|REJECT|COMPATIBLE)$/i;
+const DYNAMIC_TARGET_TOKEN_RE = /(?:auto|fallback|url-test|load-balance)/i;
+const FORBIDDEN_GROUP_TOKEN_RE = /(?:direct|compatible|auto|fallback|url-test|load-balance)/i;
+
+export function escapeRegexLiteral(value: string): string {
+  return value.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+}
+
+export function isForbiddenDynamicTarget(value: string): boolean {
+  return FORBIDDEN_GROUP_TOKEN_RE.test(value);
+}
+
+export function isSafeApprovedNodeName(value: string): boolean {
+  return !CONTROL_CHAR_RE.test(value) && !FORBIDDEN_BUILTIN_NODE_RE.test(value) && !DYNAMIC_TARGET_TOKEN_RE.test(value);
+}
+
 const NonEmpty = z.string().trim().min(1);
 const Id = z.string().regex(/^[a-z][a-z0-9-]*$/);
 const NodeName = NonEmpty.refine(
-  (value) => !["DIRECT", "REJECT", "COMPATIBLE"].includes(value) && !/\b(?:auto|fallback|url-test|load-balance)\b/i.test(value),
+  isSafeApprovedNodeName,
   "approved node must not be a dynamic or fail-open target",
 );
 const AbsolutePath = z.string().regex(/^\/[^\0\n]+$/);
@@ -17,7 +35,7 @@ export function isStrictLoopbackControllerUrl(value: string): boolean {
     const url = new URL(value);
     return url.protocol === "http:" &&
       url.port !== "" &&
-      (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "::1") &&
+      (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "::1" || url.hostname === "[::1]") &&
       url.username === "" &&
       url.password === "" &&
       (url.pathname === "/" || url.pathname === "") &&
@@ -157,7 +175,18 @@ export function validateRouterLocalConfig(
 }
 
 export async function loadRouterLocalJson(path: string): Promise<unknown> {
-  return JSON.parse(await readFile(path, "utf8")) as unknown;
+  const name = basename(path);
+  let raw: string;
+  try {
+    raw = await readFile(path, "utf8");
+  } catch {
+    throw new RouterLocalConfigError([issue("schema", ["local", name], "router-local JSON file cannot be read")]);
+  }
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    throw new RouterLocalConfigError([issue("schema", ["local", name], "router-local JSON file is malformed")]);
+  }
 }
 
 export interface AccountSafetyDecision {
@@ -218,8 +247,6 @@ export function validateAccountMaterializedGraph(
   const issues: RoutingIssue[] = [];
   const visiting = new Set<string>();
   const visited = new Set<string>();
-  const forbidden = /^(DIRECT|COMPATIBLE)$/i;
-  const dynamic = /(auto|fallback|url-test|load-balance)/i;
   const walk = (name: string, path: readonly string[]): void => {
     if (visiting.has(name)) {
       issues.push(issue("policy-invariant", path, "account materialized group graph contains a cycle"));
@@ -235,7 +262,7 @@ export function validateAccountMaterializedGraph(
     }
     visiting.add(name);
     for (const member of members) {
-      if (forbidden.test(member) || dynamic.test(member)) {
+      if (isForbiddenDynamicTarget(member)) {
         issues.push(issue("policy-invariant", [...path, member], "account graph reaches a fail-open or dynamic target"));
       } else {
         walk(member, [...path, member]);

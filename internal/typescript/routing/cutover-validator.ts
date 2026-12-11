@@ -1,12 +1,10 @@
 import { z } from "zod";
 
 import { formatIssues, type RoutingIssue } from "./issues.js";
-import { type ApprovedEgress, type MaterializedGroupProof, RouterLocalConfigError, type RouterDeployment, validateAccountMaterializedGraph } from "./router-local.js";
+import { type ApprovedEgress, type MaterializedGroupProof, RouterLocalConfigError, type RouterDeployment, isStrictLoopbackControllerUrl, validateAccountMaterializedGraph } from "./router-local.js";
 import type { ControllerPlan } from "./runtime-plan.js";
 
-const Loopback = z.string().refine((value) => {
-  try { const url = new URL(value); return url.protocol === "http:" && url.port !== "" && (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "::1") && url.username === "" && url.password === "" && (url.pathname === "/" || url.pathname === "") && url.search === "" && url.hash === ""; } catch { return false; }
-}, "controller URL must be credential-free loopback HTTP");
+const Loopback = z.string().refine(isStrictLoopbackControllerUrl, "controller URL must be credential-free loopback HTTP");
 export const EffectiveMihomoProofSchema = z.object({
   schemaVersion: z.literal(1),
   policyVersion: z.string().min(1),

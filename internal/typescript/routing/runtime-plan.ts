@@ -1,5 +1,6 @@
 import YAML from "yaml";
 
+import type { BuildSession } from "./build-session.js";
 import { compileRoutingProfile } from "./compiler.js";
 import type { MihomoProjectionConfig } from "./mihomo-projection.js";
 import type { RoutingConfig } from "./schema.js";
@@ -92,10 +93,11 @@ function accountPublicSelectorMembers(config: RoutingConfig, routeIds: readonly 
 export function compileControllerPlan(
   config: RoutingConfig,
   projection: MihomoProjectionConfig,
+  session?: BuildSession,
 ): ControllerPlan {
   const profileIds = Object.keys(config.accessProfiles).sort(compare);
   const modes = Object.fromEntries(profileIds.map((profileId) => {
-    const profile = compileRoutingProfile(config, profileId);
+    const profile = session ? session.compileProfile(config, profileId) : compileRoutingProfile(config, profileId);
     const hiddenSelections = profile.services
       .filter((service) => service.selector.kind === "profile-aware")
       .map((service) => apiSelection(

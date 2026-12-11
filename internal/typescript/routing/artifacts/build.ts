@@ -1,9 +1,8 @@
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 
-import { compileMihomoFragment, renderMihomoFragment } from "../mihomo-projection.js";
-import { compileRoutingProfile } from "../compiler.js";
+import { BuildSession } from "../build-session.js";
 import { composeShadowProfile, expectedShadowArtifacts } from "../shadow-profile.js";
 import { RoutingConfigSchema } from "../schema.js";
 import { expectedRoutingArtifacts, routingArtifactName } from "../routing-artifacts.js";
@@ -25,11 +24,16 @@ function artifact(path: string, content: string): BuiltRoutingArtifact {
   return { path, content };
 }
 
+function compareCodepoints(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 export async function buildRoutingInputArtifacts(
   context: RoutingContext,
+  session: BuildSession = new BuildSession(),
 ): Promise<readonly BuiltRoutingArtifact[]> {
   const artifacts: BuiltRoutingArtifact[] = [];
-  for (const [name, content] of expectedRoutingArtifacts(context.config, context.projection, context.project)) {
+  for (const [name, content] of expectedRoutingArtifacts(context.config, context.projection, context.project, session)) {
     artifacts.push(artifact(join(context.project.generatedArtifactDirectory, name), content));
   }
 
@@ -49,24 +53,66 @@ export async function buildRoutingInputArtifacts(
   ));
   artifacts.push(artifact(context.project.regionsV1Output, renderJson(legacy)));
 
-  return artifacts.sort((left, right) => left.path.localeCompare(right.path));
+  return artifacts.sort((left, right) => compareCodepoints(left.path, right.path));
 }
 
-export async function buildRoutingArtifacts(
+export async function buildShadowCandidateArtifact(
   context: RoutingContext,
-): Promise<readonly BuiltRoutingArtifact[]> {
-  const artifacts = [...await buildRoutingInputArtifacts(context)];
+  session: BuildSession = new BuildSession(),
+): Promise<BuiltRoutingArtifact | undefined> {
+  let baseText = session.getCachedText(context.project.legacyRelaxedBase);
+  if (baseText === undefined) {
+    baseText = await readFile(context.project.legacyRelaxedBase, "utf8");
+    session.setCachedText(context.project.legacyRelaxedBase, baseText);
+  }
   const shadow = await composeShadowProfile(
     context.config,
     context.projection,
     context.project.legacyRelaxedBase,
     context.parity,
     context.project.shadowTemplate,
+    {
+      preloadedBaseText: baseText,
+      precompiledFragment: session.compileMihomo(context.config, context.projection, "hk"),
+    },
   );
+  const candidateName = routingArtifactName(context.project, "shadow-candidate");
+  const candidateContent = expectedShadowArtifacts(shadow, context.project).get(candidateName);
+  if (candidateContent === undefined) return undefined;
+  return artifact(join(context.project.generatedArtifactDirectory, candidateName), candidateContent);
+}
+
+export async function buildRoutingArtifacts(
+  context: RoutingContext,
+  session: BuildSession = new BuildSession(),
+): Promise<readonly BuiltRoutingArtifact[]> {
+  let baseText = session.getCachedText(context.project.legacyRelaxedBase);
+  if (baseText === undefined) {
+    baseText = await readFile(context.project.legacyRelaxedBase, "utf8");
+    session.setCachedText(context.project.legacyRelaxedBase, baseText);
+  }
+  const inputArtifactsPromise = buildRoutingInputArtifacts(context, session);
+  const shadowPromise = composeShadowProfile(
+    context.config,
+    context.projection,
+    context.project.legacyRelaxedBase,
+    context.parity,
+    context.project.shadowTemplate,
+    {
+      preloadedBaseText: baseText,
+      precompiledFragment: session.compileMihomo(context.config, context.projection, "hk"),
+    },
+  );
+  const parityPromise = buildSemanticParityReport(context.config, context.project, baseText);
+  const [inputArtifacts, shadow, semanticParity] = await Promise.all([
+    inputArtifactsPromise,
+    shadowPromise,
+    parityPromise,
+  ]);
+  const artifacts = [...inputArtifacts];
   for (const [name, content] of expectedShadowArtifacts(shadow, context.project)) {
     artifacts.push(artifact(join(context.project.generatedArtifactDirectory, name), content));
   }
-  const semanticParity = await buildSemanticParityReport(context.config, context.project);
   artifacts.push(artifact(
     join(
       context.project.generatedArtifactDirectory,
@@ -74,7 +120,7 @@ export async function buildRoutingArtifacts(
     ),
     renderSemanticParityReport(semanticParity),
   ));
-  return artifacts.sort((left, right) => left.path.localeCompare(right.path));
+  return artifacts.sort((left, right) => compareCodepoints(left.path, right.path));
 }
 
 export async function writeRoutingArtifacts(
@@ -89,27 +135,29 @@ export async function writeRoutingArtifacts(
 export async function checkRoutingBuild(
   artifacts: readonly BuiltRoutingArtifact[],
 ): Promise<void> {
-  const issues: { readonly path: readonly string[]; readonly message: string }[] = [];
-  for (const artifact of artifacts) {
-    let actual: string;
+  const readResults = await Promise.all(artifacts.map(async (entry) => {
     try {
-      actual = await readFile(artifact.path, "utf8");
+      return { entry, actual: await readFile(entry.path, "utf8"), missing: false as const };
     } catch (error: unknown) {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-        issues.push({ path: [artifact.path], message: "expected routing artifact is missing" });
-        continue;
+        return { entry, actual: "", missing: true as const };
       }
       throw error;
     }
-    if (actual !== artifact.content) {
-      issues.push({ path: [artifact.path], message: "routing artifact content differs from deterministic build" });
+  }));
+  const issues: { readonly path: readonly string[]; readonly message: string }[] = [];
+  for (const { entry, actual, missing } of readResults) {
+    if (missing) {
+      issues.push({ path: [entry.path], message: "expected routing artifact is missing" });
+    } else if (actual !== entry.content) {
+      issues.push({ path: [entry.path], message: "routing artifact content differs from deterministic build" });
     }
   }
   const generatedDirectories = new Map<string, Set<string>>();
-  for (const artifact of artifacts) {
-    const directory = dirname(artifact.path);
+  for (const entry of artifacts) {
+    const directory = dirname(entry.path);
     const names = generatedDirectories.get(directory) ?? new Set<string>();
-    names.add(artifact.path.slice(directory.length + 1));
+    names.add(basename(entry.path));
     generatedDirectories.set(directory, names);
   }
   for (const [directory, expected] of generatedDirectories) {

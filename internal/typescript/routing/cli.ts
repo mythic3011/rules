@@ -1,15 +1,18 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
+import { BuildSession } from "./build-session.js";
 import { formatIssues } from "./issues.js";
 import {
   buildRoutingInputArtifacts,
   buildRoutingArtifacts,
+  buildShadowCandidateArtifact,
   checkRoutingBuild,
   writeRoutingArtifacts,
 } from "./artifacts/build.js";
 import { RoutingCompileError } from "./compiler.js";
 import { MihomoProjectionError } from "./mihomo-projection.js";
-import { loadRouterLocalJson } from "./router-local.js";
+import { loadRouterLocalJson, RouterLocalConfigError } from "./router-local.js";
 import {
   PrivateMaterializerError,
   materializePrivateProfile,
@@ -80,10 +83,8 @@ async function runMaterializePrivate(
     throw new Error(usage());
   }
   const context = await loadRoutingContext(configPath);
-  const artifacts = await buildRoutingArtifacts(context);
-  const candidate = artifacts.find((artifact) =>
-    artifact.path.endsWith(".full-profile-candidate.yaml"),
-  );
+  const session = new BuildSession();
+  const candidate = await buildShadowCandidateArtifact(context, session);
   if (candidate === undefined) {
     throw new PrivateMaterializerError([
       {
@@ -93,13 +94,15 @@ async function runMaterializePrivate(
       },
     ]);
   }
-  const deployment = await loadRouterLocalJson(deploymentPath);
-  const egress = await loadRouterLocalJson(egressPath);
+  const [deployment, egress] = await Promise.all([
+    loadRouterLocalJson(deploymentPath),
+    loadRouterLocalJson(egressPath),
+  ]);
   const outputRoot = join(context.project.projectDirectory, "local", "ai-routing");
   const report = await materializePrivateProfile(
     candidate.path,
     outputPath,
-    compileControllerPlan(context.config, context.projection),
+    compileControllerPlan(context.config, context.projection, session),
     deployment,
     egress,
     {
@@ -167,20 +170,23 @@ async function main(args: readonly string[]): Promise<void> {
   );
 }
 
-main(process.argv.slice(2)).catch((error: unknown) => {
-  if (
-    error instanceof RoutingConfigLoadError ||
-    error instanceof RoutingCompileError ||
-    error instanceof MihomoProjectionError ||
-    error instanceof PrivateMaterializerError ||
-    error instanceof RoutingProjectError ||
-    error instanceof SemanticParityError
-  ) {
-    process.stderr.write(`${formatIssues(error.issues)}\n`);
-  } else if (error instanceof Error) {
-    process.stderr.write(`${error.message}\n`);
-  } else {
-    process.stderr.write("Unknown routing validation error\n");
-  }
-  process.exitCode = 1;
-});
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main(process.argv.slice(2)).catch((error: unknown) => {
+    if (
+      error instanceof RoutingConfigLoadError ||
+      error instanceof RoutingCompileError ||
+      error instanceof MihomoProjectionError ||
+      error instanceof PrivateMaterializerError ||
+      error instanceof RouterLocalConfigError ||
+      error instanceof RoutingProjectError ||
+      error instanceof SemanticParityError
+    ) {
+      process.stderr.write(`${formatIssues(error.issues)}\n`);
+    } else if (error instanceof Error) {
+      process.stderr.write(`${error.message}\n`);
+    } else {
+      process.stderr.write("Unknown routing validation error\n");
+    }
+    process.exitCode = 1;
+  });
+}

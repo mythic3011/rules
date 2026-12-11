@@ -66,6 +66,23 @@ function accountLockGroups(plan: ControllerPlan): readonly string[] {
   return [...new Set(plan.accountProtected.map((account) => account.visibleGroup))];
 }
 
+function safeInitialAccountLockGroups(plan: unknown): readonly string[] {
+  try {
+    if (!plan || typeof plan !== "object" || !("accountProtected" in plan)) return [];
+    const list = (plan as { accountProtected?: unknown }).accountProtected;
+    if (!Array.isArray(list)) return [];
+    const groups = new Set<string>();
+    for (const entry of list) {
+      if (entry && typeof entry === "object" && typeof (entry as { visibleGroup?: unknown }).visibleGroup === "string") {
+        groups.add((entry as { visibleGroup: string }).visibleGroup);
+      }
+    }
+    return [...groups];
+  } catch {
+    return [];
+  }
+}
+
 function deepFreeze<T>(value: T): T {
   if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
   Object.freeze(value);
@@ -183,16 +200,17 @@ function transactionFailurePhase(error: unknown): StartupOrchestratorFailure {
 export async function executeControllerStartup(request: ControllerStartupRequest): Promise<ControllerTransactionResult> {
   // These snapshots are deliberately completed before the first await. Neither
   // an authority nor a startup gate can mutate the execution plan mid-flight.
-  const plan = snapshotControllerPlan(request.plan);
   const containment = new ContainmentController(
     request.emergencyDeny,
     request.emergencyRejectLock,
-    accountLockGroups(plan),
+    safeInitialAccountLockGroups(request.plan),
   );
+  let plan: ControllerPlan;
   let deployment: RouterDeployment;
   let state: RuntimeState;
   let planSha256: string;
   try {
+    plan = snapshotControllerPlan(request.plan);
     deployment = snapshotDeployment(request.deployment);
     state = snapshotRuntimeState(request.state);
     planSha256 = digestControllerPlan(plan);

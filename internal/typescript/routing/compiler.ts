@@ -1,6 +1,10 @@
 import { formatIssues, type RoutingIssue } from "./issues.js";
 import type { DnsProfile, Resolver, RouteTarget, RoutingConfig } from "./schema.js";
-import { validateRoutingSemantics } from "./semantic-validator.js";
+import {
+  resolveEffectiveEndpointRouteId,
+  resolveEffectiveServiceRouteId,
+  validateRoutingSemantics,
+} from "./semantic-validator.js";
 
 export interface TerminalRouteDescriptor {
   readonly id: string;
@@ -145,15 +149,7 @@ function effectiveServiceRouteId(
   if (service === undefined || profile === undefined) {
     throw new RoutingCompileError([compilerIssue(["services", serviceId], "service or access profile does not exist")]);
   }
-  const protection = config.protectionClasses[service.protectionClass];
-  if (protection?.kind === "account-protected") {
-    return "reject";
-  }
-  const override = profile.serviceOverrides[serviceId];
-  if (override !== undefined) {
-    return override;
-  }
-  return service.selector.kind === "profile-aware" ? profile.defaultRoute : service.defaultRoute;
+  return resolveEffectiveServiceRouteId(config, profileId, serviceId);
 }
 
 function compileSelector(
@@ -210,8 +206,9 @@ export function compileRoutingProfile(
   config: RoutingConfig,
   accessProfileId: string,
   dnsProfileId?: string,
+  options: { readonly validatedSemanticsIssues?: readonly RoutingIssue[] | undefined } = {},
 ): CompiledRoutingPlan {
-  const issues = validateRoutingSemantics(config);
+  const issues = options.validatedSemanticsIssues ?? validateRoutingSemantics(config);
   if (issues.length > 0) {
     throw new RoutingCompileError(issues);
   }
@@ -241,11 +238,7 @@ export function compileRoutingProfile(
       const endpoints = Object.entries(service.endpoints)
         .sort(([left], [right]) => compareCodepoints(left, right))
         .map(([endpointId, endpoint]) => {
-          const routeId = protection?.kind === "account-protected"
-            ? "reject"
-            : profile.endpointOverrides[serviceId]?.[endpointId]
-              ?? endpoint.routeOverride
-              ?? effectiveRouteId;
+          const routeId = resolveEffectiveEndpointRouteId(config, accessProfileId, serviceId, endpointId);
           return {
             id: endpointId,
             ruleset: endpoint.ruleset,

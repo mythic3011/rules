@@ -12,6 +12,7 @@ import {
   RouterLocalConfigError,
   createInitialRuntimeState,
   decideAccountSafety,
+  isStrictLoopbackControllerUrl,
   validateAccountMaterializedGraph,
   validateRouterLocalConfig,
 } from "#routing/router-local.js";
@@ -399,4 +400,18 @@ test("effective cutover proof requires account DNS selector, startup gate, and f
     () => validateEffectiveCutover(plan, local.deployment, local.egress, proof),
     EffectiveCutoverError,
   );
+});
+
+test("router-local accepts bracketed IPv6 loopback URLs and topology enforces real IPv6 syntax", async () => {
+  assert.equal(isStrictLoopbackControllerUrl("http://[::1]:9090"), true);
+  assert.equal(isStrictLoopbackControllerUrl("http://127.0.0.1:9090/"), true);
+  assert.equal(isStrictLoopbackControllerUrl("http://[::1]"), false);
+
+  const { config } = await loadCanonicalInputs();
+  const semantic = compileFirewallSemanticPlan(config);
+  for (const invalidV6 of ["zzzz::1", "1::2::3"]) {
+    const topology = topologyFixture();
+    (topology.routerDns as { ipv6: string[] }).ipv6 = [invalidV6];
+    assert.throws(() => compileFirewallAdapterPlan(semantic, topology), RuntimeTopologyError);
+  }
 });

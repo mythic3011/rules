@@ -10,6 +10,7 @@ import {
   compareSemanticParity,
   deriveLegacyEffectiveConsumer,
   loadLegacyParityArtifacts,
+  payloadRuleMatchesDomain,
   type LegacyParityArtifacts,
 } from "#routing/semantic-parity.js";
 import { validateRoutingSemantics } from "#routing/semantic-validator.js";
@@ -266,4 +267,12 @@ test("migration adapter maps all 22 python catalog identities", async () => {
   assert.equal(canonicalServiceIdFromLegacyGroup("🤗 Hugging Face"), "huggingface");
   assert.equal(canonicalServiceIdFromLegacyGroup("🤖 Android Studio AI"), "android-studio-ai");
   assert.equal(canonicalServiceIdFromLegacy("ai-cn-other"), "ai-cn-other");
+});
+
+test("structured Clash rule matcher avoids false substring matches across lookalike domains", () => {
+  assert.equal(payloadRuleMatchesDomain("DOMAIN-SUFFIX,googleapis.com", "aiplatform.googleapis.com"), true);
+  assert.equal(payloadRuleMatchesDomain("DOMAIN-SUFFIX,googleapis.com", "evil-googleapis.com"), false);
+  assert.equal(payloadRuleMatchesDomain("DOMAIN,api.openai.com", "evil-api.openai.com"), false);
+  assert.equal(payloadRuleMatchesDomain("AND,((DOMAIN-SUFFIX,googleapis.com),(DST-PORT,443)),DIRECT", "aiplatform.googleapis.com"), true);
+  assert.equal(payloadRuleMatchesDomain("AND,((DOMAIN-SUFFIX,googleapis.com),(DST-PORT,443)),DIRECT", "evil-googleapis.com"), false);
 });

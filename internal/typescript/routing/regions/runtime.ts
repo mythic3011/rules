@@ -41,12 +41,67 @@ function looksLikeRawHost(nodeName: string): boolean {
   return HOST_PORT.test(trimmed) || IPV4_PORT.test(trimmed);
 }
 
-function containsPhrase(haystack: string, needle: string): boolean {
-  if (needle.length === 0) return false;
-  if (/^[a-z0-9]/i.test(needle) && /[a-z0-9]$/i.test(needle)) {
-    return new RegExp(`(?:^|[^a-z0-9])${escapeRegex(needle)}(?:$|[^a-z0-9])`, "iu").test(haystack);
+interface PhraseEntry {
+  readonly key: string;
+  readonly regionIds: readonly string[];
+  readonly wordRegex: RegExp | undefined;
+}
+
+interface PrefixEntry {
+  readonly regionId: string;
+  readonly regex: RegExp;
+}
+
+interface CompiledRegionMatcher {
+  readonly flags: readonly (readonly [string, readonly string[]])[];
+  readonly aliases: readonly PhraseEntry[];
+  readonly cities: readonly PhraseEntry[];
+  readonly prefixes: readonly PrefixEntry[];
+}
+
+const MATCHER_CACHE = new WeakMap<CompiledRegions, CompiledRegionMatcher>();
+const LEGACY_TERMS_CACHE = new Map<string, RegExp>();
+
+function compilePhraseEntries(
+  bucket: Readonly<Record<string, readonly string[]>>,
+): PhraseEntry[] {
+  return Object.entries(bucket).map(([key, regionIds]) => ({
+    key,
+    regionIds,
+    wordRegex:
+      key.length > 0 && /^[a-z0-9]/i.test(key) && /[a-z0-9]$/i.test(key)
+        ? new RegExp(`(?:^|[^a-z0-9])${escapeRegex(key)}(?:$|[^a-z0-9])`, "iu")
+        : undefined,
+  }));
+}
+
+function matcherFor(compiled: CompiledRegions): CompiledRegionMatcher {
+  let cached = MATCHER_CACHE.get(compiled);
+  if (cached === undefined) {
+    cached = {
+      flags: Object.entries(compiled.evidence.flags),
+      aliases: compilePhraseEntries(compiled.evidence.aliases),
+      cities: compilePhraseEntries(compiled.evidence.cities),
+      prefixes: compiled.evidence.prefixes.map((prefix) => ({
+        regionId: prefix.regionId,
+        regex: new RegExp(
+          prefix.pattern.replace(
+            "(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?",
+            "[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?",
+          ),
+          "iu",
+        ),
+      })),
+    };
+    MATCHER_CACHE.set(compiled, cached);
   }
-  return haystack.includes(needle);
+  return cached;
+}
+
+function containsCompiledPhrase(haystack: string, entry: PhraseEntry): boolean {
+  if (entry.key.length === 0) return false;
+  if (entry.wordRegex !== undefined) return entry.wordRegex.test(haystack);
+  return haystack.includes(entry.key);
 }
 
 function lookup(
@@ -58,24 +113,26 @@ function lookup(
 
 function collectHits(compiled: CompiledRegions, nodeName: string): Hit[] {
   const hits: Hit[] = [];
+  const matcher = matcherFor(compiled);
   const foldedName = fold(nodeName);
   const skipAmbiguous = looksLikeRawHost(nodeName);
   const tokens = nodeName
     .split(TOKEN_SPLIT)
     .map((token) => token.trim())
     .filter((token) => token.length > 0);
+  const foldedTokens = new Set(tokens.map(fold));
 
-  for (const [key, regionIds] of Object.entries(compiled.evidence.flags)) {
-    if (!foldedName.includes(key) && !tokens.some((token) => fold(token) === key)) continue;
+  for (const [key, regionIds] of matcher.flags) {
+    if (!foldedName.includes(key) && !foldedTokens.has(key)) continue;
     for (const regionId of regionIds) hits.push({ kind: "flag", regionId });
   }
-  for (const [key, regionIds] of Object.entries(compiled.evidence.aliases)) {
-    if (!containsPhrase(foldedName, key)) continue;
-    for (const regionId of regionIds) hits.push({ kind: "alias", regionId });
+  for (const entry of matcher.aliases) {
+    if (!containsCompiledPhrase(foldedName, entry)) continue;
+    for (const regionId of entry.regionIds) hits.push({ kind: "alias", regionId });
   }
-  for (const [key, regionIds] of Object.entries(compiled.evidence.cities)) {
-    if (!containsPhrase(foldedName, key)) continue;
-    for (const regionId of regionIds) hits.push({ kind: "city", regionId });
+  for (const entry of matcher.cities) {
+    if (!containsCompiledPhrase(foldedName, entry)) continue;
+    for (const regionId of entry.regionIds) hits.push({ kind: "city", regionId });
   }
 
   if (skipAmbiguous) return hits;
@@ -91,12 +148,12 @@ function collectHits(compiled: CompiledRegions, nodeName: string): Hit[] {
     }
   }
 
-  for (const prefix of compiled.evidence.prefixes) {
-    const structured = new RegExp(
-      prefix.pattern.replace("(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?", "[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?"),
-      "iu",
-    );
-    if (structured.test(nodeName) || structured.test(foldedName) || tokens.some((token) => structured.test(token))) {
+  for (const prefix of matcher.prefixes) {
+    if (
+      prefix.regex.test(nodeName)
+      || prefix.regex.test(foldedName)
+      || tokens.some((token) => prefix.regex.test(token))
+    ) {
       hits.push({ kind: "prefix", regionId: prefix.regionId });
     }
   }
@@ -140,7 +197,12 @@ export function classifyLegacyTerms(
   for (const regionId of order) {
     const terms = termsByRegion[regionId];
     if (terms === undefined) continue;
-    if (new RegExp(terms, "iu").test(nodeName)) return regionId;
+    let compiledRegex = LEGACY_TERMS_CACHE.get(terms);
+    if (compiledRegex === undefined) {
+      compiledRegex = new RegExp(terms, "iu");
+      LEGACY_TERMS_CACHE.set(terms, compiledRegex);
+    }
+    if (compiledRegex.test(nodeName)) return regionId;
   }
   return UNKNOWN_REGION;
 }

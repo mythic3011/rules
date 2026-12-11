@@ -1,7 +1,8 @@
 import { z } from "zod";
 
-import { compileRoutingProfile } from "./compiler.js";
+import { compileRoutingProfile, type CompiledRoutingPlan } from "./compiler.js";
 import type { MihomoProjectionConfig } from "./mihomo-projection.js";
+import { escapeRegexLiteral } from "./router-local.js";
 import type { RoutingConfig } from "./schema.js";
 import { isOwnershipOverrideService } from "./semantic-validator.js";
 
@@ -191,16 +192,20 @@ function remoteRule(
 }
 
 function pinnedNodeFilter(approvedNodes: readonly string[]): string {
-  return `(?i)${approvedNodes.join("|")}`;
+  return `(?i)${approvedNodes.map(escapeRegexLiteral).join("|")}`;
 }
 
-export function compileIniMvpPlan(config: RoutingConfig, projection: MihomoProjectionConfig): IniMvpPlan {
+export function compileIniMvpPlan(
+  config: RoutingConfig,
+  projection: MihomoProjectionConfig,
+  options: { readonly compiledPlan?: CompiledRoutingPlan } = {},
+): IniMvpPlan {
   const ini = projection.iniMvp;
   const profile = projection.profiles[ini.profile];
   if (profile === undefined || profile.aiAllRoute === undefined) throw new Error("INI MVP profile requires AI_All route");
   if (profile.aiAllRoute !== profile.categoryAiRoute) throw new Error("INI MVP AI_All and category-AI routes must match");
 
-  const compiled = compileRoutingProfile(config, ini.profile);
+  const compiled = options.compiledPlan ?? compileRoutingProfile(config, ini.profile);
   const overrideRules: z.infer<typeof RemoteClassicalRuleSchema>[] = [];
   const afterLegacy: z.infer<typeof IniRuleSchema>[] = [];
   let protectedServiceId: string | undefined;

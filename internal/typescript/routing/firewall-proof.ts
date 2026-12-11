@@ -64,14 +64,30 @@ function canonicalGenerationInput(input: SealedArtifactInput): string {
   ].join("\n");
 }
 
+const VALIDATED_EXPECTATIONS = new WeakSet<SealedArtifactGeneration>();
+
+function deepFreezeSealed(value: SealedArtifactGeneration): SealedArtifactGeneration {
+  const frozen = Object.freeze({ ...value });
+  VALIDATED_EXPECTATIONS.add(frozen);
+  return frozen;
+}
+
 export function sealArtifactGeneration(raw: unknown): SealedArtifactGeneration {
   const input = SealedArtifactInputSchema.parse(raw);
   const generationId = `sha256:${createHash("sha256").update(canonicalGenerationInput(input), "utf8").digest("hex")}`;
-  return { ...input, generationId };
+  return deepFreezeSealed({ ...input, generationId });
 }
 
 /** Re-seals a caller-provided expectation instead of trusting its claimed ID. */
 export function validateSealedArtifactGeneration(raw: unknown): SealedArtifactGeneration {
+  if (
+    raw !== null
+    && typeof raw === "object"
+    && VALIDATED_EXPECTATIONS.has(raw as SealedArtifactGeneration)
+    && Object.isFrozen(raw)
+  ) {
+    return raw as SealedArtifactGeneration;
+  }
   const supplied = SealedArtifactGenerationSchema.parse(raw);
   const { generationId, ...input } = supplied;
   const sealed = sealArtifactGeneration(input);
@@ -330,7 +346,8 @@ export class FirewallProofAdapter {
       throw new FirewallProofAdapterError("probe-unavailable");
     }
     try {
-      return evaluateFirewallProof(raw, expectedSealedArtifact, this.clock.now());
+      const expected = validateSealedArtifactGeneration(expectedSealedArtifact);
+      return evaluateFirewallProof(raw, expected, this.clock.now());
     } catch {
       throw new FirewallProofAdapterError("invalid-evidence");
     }
