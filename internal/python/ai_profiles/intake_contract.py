@@ -10,6 +10,36 @@ from types import MappingProxyType
 from .domains import DOMAIN_PATTERN
 
 
+_DISALLOWED_CIDRS_V4 = (
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.0.0.0/24"),
+    ipaddress.ip_network("192.0.2.0/24"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("198.18.0.0/15"),
+    ipaddress.ip_network("198.51.100.0/24"),
+    ipaddress.ip_network("203.0.113.0/24"),
+    ipaddress.ip_network("224.0.0.0/4"),
+    ipaddress.ip_network("240.0.0.0/4"),
+)
+_DISALLOWED_CIDRS_V6 = (
+    ipaddress.ip_network("::/128"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("::ffff:0:0/96"),
+    ipaddress.ip_network("100::/64"),
+    ipaddress.ip_network("2001:db8::/32"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+    ipaddress.ip_network("ff00::/8"),
+)
+_MIN_IPV4_PREFIXLEN = 16
+_MIN_IPV6_PREFIXLEN = 32
+
+
 @dataclass(frozen=True, slots=True)
 class IntakeLimits:
     additional_regions: int = 3
@@ -39,7 +69,19 @@ def _keyword(value: str) -> str:
 
 def _network(value: str) -> str:
     network = ipaddress.ip_network(value, strict=False)
-    if network.is_private or network.is_loopback or network.is_link_local or network.is_reserved:
+    min_prefix = _MIN_IPV4_PREFIXLEN if network.version == 4 else _MIN_IPV6_PREFIXLEN
+    disallowed = _DISALLOWED_CIDRS_V4 if network.version == 4 else _DISALLOWED_CIDRS_V6
+    if (
+        network.prefixlen < min_prefix
+        or not network.is_global
+        or network.is_private
+        or network.is_loopback
+        or network.is_link_local
+        or network.is_reserved
+        or network.is_multicast
+        or network.is_unspecified
+        or any(network.overlaps(block) for block in disallowed)
+    ):
         raise ValueError(f"private/reserved CIDR is not accepted from public intake: {value}")
     return str(network)
 

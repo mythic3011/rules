@@ -8,10 +8,10 @@ from .models import RuleFileSpec, ServiceSpec
 NARROW_PAYLOAD_KINDS = frozenset({"DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD"})
 
 GOOGLE_OWNED_DOMAIN_SUFFIXES = (
-    ".google",
-    ".goog",
-    ".googleapis.com",
-    ".withgoogle.com",
+    "google",
+    "goog",
+    "googleapis.com",
+    "withgoogle.com",
     "google.com",
 )
 
@@ -51,6 +51,11 @@ def is_narrow_payload_entry(
     return kind in allowed_kinds and bool(host)
 
 
+def _host_matches_suffix(host: str, suffix: str) -> bool:
+    normalized_suffix = suffix.lstrip(".")
+    return host == normalized_suffix or host.endswith("." + normalized_suffix)
+
+
 def validate_service_payload_scope(
     service: ServiceSpec,
     policy: PayloadScopePolicy | None = None,
@@ -67,7 +72,9 @@ def validate_service_payload_scope(
         if not is_narrow_payload_entry(entry, policy.allowed_kinds):
             raise ValueError(f"{service.id}: payload entry is not a narrow rule: {entry}")
         host = payload_host(entry)
-        if policy.allowed_domain_suffixes and not host.endswith(policy.allowed_domain_suffixes):
+        if policy.allowed_domain_suffixes and not any(
+            _host_matches_suffix(host, suffix) for suffix in policy.allowed_domain_suffixes
+        ):
             raise ValueError(
                 f"{service.id}: payload entry host does not match allowed domain suffixes: {entry}"
             )

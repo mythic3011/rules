@@ -8,6 +8,18 @@ YAML uses Mihomo `rule-providers`. INI keeps the existing subconverter `ruleset=
 
 The INI MVP migration is intentionally partial. TypeScript owns `internal/generated/ai-routing/hk.ini-mvp-plan.json`; Python loads that plan and renders its declared lines. It currently covers the HK matrix for Claude, Windsurf, and Hugging Face. Legacy generation still owns other INI services and all YAML profiles.
 
+## Controller and provider security defaults
+
+Published YAML profiles bind the controller API to loopback. LAN proxy listeners
+remain separate. Remote controller access requires an explicit deployment choice
+with authentication and appropriate network access controls. OpenClash may override
+these settings, so inspect the effective runtime configuration after deployment.
+
+Provider overrides do not disable TLS certificate verification globally. Mihomo
+uses its verification default unless a node explicitly opts out. Operators using
+self-signed nodes must make that exception on the intended node; the public
+profile does not force the exception onto every subscription node.
+
 ## Routing guarantees
 
 - Strict profiles route unmatched traffic to `⛔ 拒絕` and omit relaxed-only direct, gaming, process, and custom rules.

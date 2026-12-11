@@ -20,7 +20,27 @@ if str(_PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(_PACKAGE_ROOT))
 
 from ai_profiles.intake_contract import INTAKE_LIMITS, REGION_CODE_PATTERN, SLUG_PATTERN, parse_matcher_values
+from ai_profiles.io_utils import atomic_write_text
 from ai_profiles.settings import CATALOG_PATHS
+
+
+_KNOWN_STATIC_HEADINGS: frozenset[str] = frozenset(
+    {
+        "Service name",
+        "Service ID (optional)",
+        "Matcher type",
+        "Matcher values",
+        "Confirmed working regions",
+        "Confirmed blocked regions",
+        "Other / new region",
+    }
+)
+_KNOWN_HEADINGS: frozenset[str] = _KNOWN_STATIC_HEADINGS | frozenset(
+    f"Additional region {slot} {field}"
+    for slot in range(1, INTAKE_LIMITS.additional_regions + 1)
+    for field in ("status", "code", "name", "aliases", "node keywords", "routing exit")
+)
+_HEADING_RE = re.compile(r"^### ([^\r\n]+?)[ \t]*$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,12 +61,46 @@ def slugify(value: str) -> str:
     return value
 
 
-def _section(body: str, heading: str) -> str:
-    pattern = rf"(?ms)^### {re.escape(heading)}\s*\n(.*?)(?=\n### |\Z)"
-    match = re.search(pattern, body)
-    if not match:
-        return ""
-    value = match.group(1).strip()
+def _validate_display_text(value: str, *, field: str) -> str:
+    text = value.strip()
+    if (
+        not text
+        or len(text) > INTAKE_LIMITS.region_text_length
+        or any(
+            ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F or ch in "\u2028\u2029`"
+            for ch in text
+        )
+    ):
+        raise ValueError(f"{field} must be a single-line safe label without delimiters")
+    return text
+
+
+def _parse_sections(body: str) -> dict[str, str]:
+    normalized = body.replace("\r\n", "\n").replace("\r", "\n")
+    sections: dict[str, str] = {}
+    current_heading: str | None = None
+    buffer: list[str] = []
+    for line in normalized.split("\n"):
+        match = _HEADING_RE.match(line)
+        if match and match.group(1) in _KNOWN_HEADINGS:
+            heading = match.group(1)
+            if current_heading is not None:
+                sections[current_heading] = "\n".join(buffer).strip()
+            if heading in sections:
+                raise ValueError(f"duplicate issue form section heading: {heading}")
+            current_heading = heading
+            buffer = []
+            continue
+        if current_heading is not None:
+            buffer.append(line)
+    if current_heading is not None:
+        sections[current_heading] = "\n".join(buffer).strip()
+    return sections
+
+
+def _section(body: str | dict[str, str], heading: str) -> str:
+    sections = body if isinstance(body, dict) else _parse_sections(body)
+    value = sections.get(heading, "")
     return "" if value.casefold() in {"_no response_", "no response"} else value
 
 
@@ -79,8 +133,7 @@ def _unique_lines(raw: str, *, field: str, max_items: int = INTAKE_LIMITS.region
         value = line.strip()
         if not value or value.startswith("#"):
             continue
-        if len(value) > INTAKE_LIMITS.region_text_length:
-            raise ValueError(f"{field} entry is too long: {value[:32]!r}")
+        value = _validate_display_text(value, field=field)
         if value not in values:
             values.append(value)
     if len(values) > max_items:
@@ -89,8 +142,7 @@ def _unique_lines(raw: str, *, field: str, max_items: int = INTAKE_LIMITS.region
 
 
 def _validate_region_keyword(value: str) -> None:
-    if any(ch in value for ch in "\x00\r\n"):
-        raise ValueError("region node keyword contains a control character")
+    _validate_display_text(value, field="region node keyword")
     # One/two ASCII alphanumeric characters make unsafe loose regex terms.
     # Country/region codes are handled separately with explicit boundaries.
     if value.isascii() and value.isalnum() and len(value) < 3:
@@ -128,16 +180,17 @@ def _region_terms(country_codes: list[str], aliases: list[str], keywords: list[s
     return "|".join(dict.fromkeys(parts))
 
 
-def _parse_region_proposals(body: str) -> list[RegionProposal]:
+def _parse_region_proposals(body: str | dict[str, str]) -> list[RegionProposal]:
+    sections = body if isinstance(body, dict) else _parse_sections(body)
     proposals: list[RegionProposal] = []
     for slot in range(1, INTAKE_LIMITS.additional_regions + 1):
         prefix = f"Additional region {slot}"
-        status = _section(body, f"{prefix} status").strip().casefold()
-        code = _section(body, f"{prefix} code").strip().upper()
-        name = _section(body, f"{prefix} name").strip()
-        aliases = _unique_lines(_section(body, f"{prefix} aliases"), field=f"{prefix} aliases")
-        keywords = _unique_lines(_section(body, f"{prefix} node keywords"), field=f"{prefix} node keywords")
-        routable_raw = _section(body, f"{prefix} routing exit").strip().casefold()
+        status = _section(sections, f"{prefix} status").strip().casefold()
+        code = _section(sections, f"{prefix} code").strip().upper()
+        name = _section(sections, f"{prefix} name").strip()
+        aliases = _unique_lines(_section(sections, f"{prefix} aliases"), field=f"{prefix} aliases")
+        keywords = _unique_lines(_section(sections, f"{prefix} node keywords"), field=f"{prefix} node keywords")
+        routable_raw = _section(sections, f"{prefix} routing exit").strip().casefold()
         any_metadata = bool(code or name or aliases or keywords)
 
         if not status or status.startswith("not used"):
@@ -187,32 +240,50 @@ def _find_existing_region(regions: list[dict[str, object]], proposal: RegionProp
 def _merge_region_metadata(record: dict[str, object], proposal: RegionProposal) -> bool:
     """Merge safe aliases/keywords into an existing region without rewriting legacy terms."""
     changed = False
+    existing_codes = {str(x).strip().upper() for x in record.get("countryCodes", []) if str(x).strip()}
     aliases = [str(x) for x in record.get("aliases", [])]
+    new_aliases: list[str] = []
     for value in [proposal.name, *proposal.aliases]:
         if value and value not in aliases:
             aliases.append(value)
+            new_aliases.append(value)
             changed = True
     keywords = [str(x) for x in record.get("keywords", [])]
+    new_keywords: list[str] = []
     for value in proposal.keywords:
         if value not in keywords:
             keywords.append(value)
+            new_keywords.append(value)
             changed = True
     if changed:
         record["aliases"] = aliases
         record["keywords"] = keywords
-        extra_terms = _region_terms([], [proposal.name, *proposal.aliases], list(proposal.keywords))
         existing_terms = str(record.get("terms", ""))
-        record["terms"] = f"{existing_terms}|{extra_terms}" if existing_terms else extra_terms
+        existing_term_set = set(existing_terms.split("|")) if existing_terms else set()
+        new_parts: list[str] = []
+        for value in [*new_aliases, *new_keywords]:
+            candidate = value.strip()
+            if not candidate or candidate.upper() in existing_codes:
+                continue
+            _validate_region_keyword(candidate)
+            escaped = re.escape(candidate)
+            if escaped not in existing_term_set and escaped not in new_parts:
+                new_parts.append(escaped)
+        if new_parts:
+            extra_terms = "|".join(new_parts)
+            record["terms"] = f"{existing_terms}|{extra_terms}" if existing_terms else extra_terms
     return changed
 
 
 def _apply_region_proposal(
     regions_doc: dict[str, object], proposal: RegionProposal
 ) -> tuple[str, str, bool]:
-    regions = regions_doc["regions"]
-    assert isinstance(regions, list)
-    primary_order = regions_doc["primaryOrder"]
-    assert isinstance(primary_order, list)
+    regions = regions_doc.get("regions")
+    if not isinstance(regions, list):
+        raise ValueError("regions registry must contain a regions list")
+    primary_order = regions_doc.get("primaryOrder")
+    if not isinstance(primary_order, list):
+        raise ValueError("regions registry must contain a primaryOrder list")
 
     existing = _find_existing_region(regions, proposal)
     if existing is not None:
@@ -258,7 +329,8 @@ def _apply_region_proposal(
 
 def _merge_observation(existing: dict[str, object], working: list[str], blocked: list[str]) -> None:
     availability = existing.setdefault("availability", {"workingRegions": [], "blockedRegions": []})
-    assert isinstance(availability, dict)
+    if not isinstance(availability, dict):
+        raise ValueError("service availability record must be a mapping")
     current_working = list(availability.get("workingRegions", []))
     current_blocked = list(availability.get("blockedRegions", []))
 
@@ -271,15 +343,17 @@ def _merge_observation(existing: dict[str, object], working: list[str], blocked:
 
 
 def apply_issue(body: str) -> dict[str, object]:
-    service_name = _section(body, "Service name")
-    if not service_name:
+    sections = _parse_sections(body)
+    raw_service_name = _section(sections, "Service name")
+    if not raw_service_name:
         raise ValueError("Service name is required")
-    explicit_id = _section(body, "Service ID (optional)")
+    service_name = _validate_display_text(raw_service_name, field="Service name")
+    explicit_id = _section(sections, "Service ID (optional)")
     service_id = slugify(explicit_id or service_name)
-    matcher_kind = _section(body, "Matcher type").upper()
-    values = _matcher_values(matcher_kind, _section(body, "Matcher values"))
-    working = _selected_ids(_section(body, "Confirmed working regions"))
-    blocked = _selected_ids(_section(body, "Confirmed blocked regions"))
+    matcher_kind = _section(sections, "Matcher type").upper()
+    values = _matcher_values(matcher_kind, _section(sections, "Matcher values"))
+    working = _selected_ids(_section(sections, "Confirmed working regions"))
+    blocked = _selected_ids(_section(sections, "Confirmed blocked regions"))
 
     regions_path = CATALOG_PATHS.resolve("regions")
     services_path = CATALOG_PATHS.resolve("services")
@@ -293,16 +367,19 @@ def apply_issue(body: str) -> dict[str, object]:
         raise ValueError(f"regions cannot be both working and blocked: {sorted(overlap)}")
 
     region_changes: list[dict[str, object]] = []
-    proposals = _parse_region_proposals(body)
-    if _checkbox_selected(_section(body, "Other / new region")) and not proposals:
+    proposals = _parse_region_proposals(sections)
+    if _checkbox_selected(_section(sections, "Other / new region")) and not proposals:
         raise ValueError("Other / new region was selected but no Additional region slot was completed")
     seen_proposals: set[str] = set()
+    primary_order_set = set(regions_doc["primaryOrder"])
     for proposal in proposals:
         proposal_key = proposal.code.casefold()
         if proposal_key in seen_proposals:
             raise ValueError(f"additional region {proposal.code} was submitted more than once")
         seen_proposals.add(proposal_key)
         region_id, region_action, metadata_changed = _apply_region_proposal(regions_doc, proposal)
+        if proposal.routable:
+            primary_order_set.add(region_id)
         known.add(region_id)
         if proposal.status == "works":
             if region_id in blocked:
@@ -319,7 +396,7 @@ def apply_issue(body: str) -> dict[str, object]:
                 "region": region_id,
                 "action": region_action,
                 "status": proposal.status,
-                "routable": region_id in regions_doc["primaryOrder"],
+                "routable": region_id in primary_order_set,
                 "metadataChanged": metadata_changed,
             }
         )
@@ -327,7 +404,7 @@ def apply_issue(body: str) -> dict[str, object]:
     services_doc = json.loads(services_path.read_text(encoding="utf-8"))
     existing = next((item for item in services_doc["services"] if item["id"] == service_id), None)
     payload = [f"{matcher_kind},{value}" for value in values]
-    routable = set(regions_doc["primaryOrder"])
+    routable = primary_order_set
 
     if existing is None:
         candidate_regions = [region for region in working if region in routable]
@@ -368,11 +445,14 @@ def apply_issue(body: str) -> dict[str, object]:
                 )
         else:
             existing_regions = [region for region in existing.get("regions", []) if region not in blocked]
-            existing["regions"] = list(dict.fromkeys([*existing_regions, *(r for r in working if r in routable)]))
+            updated_regions = list(dict.fromkeys([*existing_regions, *(r for r in working if r in routable)]))
+            if not updated_regions:
+                raise ValueError("updated service must retain at least one confirmed working routable region")
+            existing["regions"] = updated_regions
         action = "updated"
 
-    regions_path.write_text(json.dumps(regions_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    services_path.write_text(json.dumps(services_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_write_text(regions_path, json.dumps(regions_doc, ensure_ascii=False, indent=2) + "\n")
+    atomic_write_text(services_path, json.dumps(services_doc, ensure_ascii=False, indent=2) + "\n")
     return {
         "action": action,
         "service": service_id,

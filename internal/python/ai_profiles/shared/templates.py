@@ -12,10 +12,28 @@ from string import Template
 from typing import Any
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
+_TEXT_CACHE: dict[Path, tuple[int, int, str]] = {}
+_TEMPLATE_CACHE: dict[Path, tuple[int, int, Template]] = {}
+
+
+def clear_template_caches() -> None:
+    _TEXT_CACHE.clear()
+    _TEMPLATE_CACHE.clear()
+
+
+def _resolve_path(path: str | Path) -> Path:
+    return (_REPOSITORY_ROOT / path).resolve()
 
 
 def load_text(path: str | Path) -> str:
-    return (_REPOSITORY_ROOT / path).read_text(encoding="utf-8")
+    resolved = _resolve_path(path)
+    stat = resolved.stat()
+    cached = _TEXT_CACHE.get(resolved)
+    if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        return cached[2]
+    text = resolved.read_text(encoding="utf-8")
+    _TEXT_CACHE[resolved] = (stat.st_mtime_ns, stat.st_size, text)
+    return text
 
 
 def load_json(path: str | Path) -> dict[str, Any]:
@@ -23,7 +41,14 @@ def load_json(path: str | Path) -> dict[str, Any]:
 
 
 def load_template(path: str | Path) -> Template:
-    return Template(load_text(path))
+    resolved = _resolve_path(path)
+    stat = resolved.stat()
+    cached = _TEMPLATE_CACHE.get(resolved)
+    if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        return cached[2]
+    template = Template(load_text(resolved))
+    _TEMPLATE_CACHE[resolved] = (stat.st_mtime_ns, stat.st_size, template)
+    return template
 
 
 def render_template(path: str | Path, context: dict[str, object]) -> str:

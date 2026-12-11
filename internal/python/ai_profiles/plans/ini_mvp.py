@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import copy
 import json
+from pathlib import Path
 from typing import TypedDict, cast
 from urllib.parse import urlparse
 
@@ -48,10 +50,25 @@ def account_protection_group_candidates(plan: IniMvpPlan) -> tuple[str, ...]:
     candidates = cast(list[dict[str, object]], group["candidates"])
     return tuple(cast(str, candidate["value"]) for candidate in candidates)
 
-def load_ini_mvp_plan() -> IniMvpPlan:
+_INI_MVP_CACHE: dict[Path, tuple[int, int, IniMvpPlan]] = {}
+
+
+def clear_ini_mvp_plan_cache() -> None:
+    _INI_MVP_CACHE.clear()
+
+
+def load_ini_mvp_plan(path: Path | None = None) -> IniMvpPlan:
     """Load the TypeScript-owned plan; Python only renders its declared shape."""
+    plan_path = (path if path is not None else INI_MVP_PLAN_PATH).resolve()
     try:
-        value = json.loads(INI_MVP_PLAN_PATH.read_text(encoding="utf-8"))
+        stat = plan_path.stat()
+    except OSError as exc:
+        raise RuntimeError(f"INI MVP plan is unavailable: {INI_MVP_PLAN_PATH}") from exc
+    cached = _INI_MVP_CACHE.get(plan_path)
+    if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        return copy.deepcopy(cached[2])
+    try:
+        value = json.loads(plan_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"INI MVP plan is unavailable: {INI_MVP_PLAN_PATH}") from exc
     if not isinstance(value, dict) or set(value) != {"schemaVersion", "policyVersion", "profile", "externalGroups", "migration", "accountProtection", "rules", "groups"}:
@@ -140,7 +157,9 @@ def load_ini_mvp_plan() -> IniMvpPlan:
         if any(candidate["kind"] == "node-filter" for candidate in candidates):
             if len(candidates) != 2 or candidates[0] != {"kind": "group-ref", "value": account["rejectGroup"]} or candidates[1]["kind"] != "node-filter":
                 raise RuntimeError("INI MVP stable group must be REJECT-first with exactly one node filter")
-    return cast(IniMvpPlan, value)
+    validated = cast(IniMvpPlan, value)
+    _INI_MVP_CACHE[plan_path] = (stat.st_mtime_ns, stat.st_size, copy.deepcopy(validated))
+    return validated
 
 def validate_ini_mvp_rules(value: object, section: str) -> list[dict[str, object]]:
     if not isinstance(value, list):

@@ -17,6 +17,8 @@ if str(_PACKAGE_ROOT) not in sys.path:
 
 from ai_profiles.common import *  # noqa: F401,F403,E402
 from ai_profiles.coverage import audit_rule_coverage, render_coverage_audit  # noqa: E402
+from ai_profiles.catalog import load_catalog  # noqa: E402
+import ai_profiles.definitions as _definitions  # noqa: E402
 from ai_profiles.definitions import *  # noqa: F401,F403,E402
 from ai_profiles.distribution import *  # noqa: F401,F403,E402
 from ai_profiles.plans.ini_mvp import *  # noqa: F401,F403,E402
@@ -25,6 +27,7 @@ from ai_profiles.render.adguard import *  # noqa: F401,F403,E402
 from ai_profiles.render.mihomo import *  # noqa: F401,F403,E402
 from ai_profiles.render.rule_provider import *  # noqa: F401,F403,E402
 from ai_profiles.render.subconverter import *  # noqa: F401,F403,E402
+import ai_profiles.settings as _settings  # noqa: E402
 from ai_profiles.settings import *  # noqa: F401,F403,E402
 from ai_profiles.supporting_rules import *  # noqa: F401,F403,E402
 from ai_profiles.upstream_hosts import refresh_upstream_host_snapshot  # noqa: E402
@@ -32,6 +35,12 @@ from ai_profiles.upstream_sources import refresh_upstream_source_manifest  # noq
 from ai_profiles.writer import *  # noqa: F401,F403,E402
 
 import ai_profiles.plans.ini_mvp as _ini_mvp  # noqa: E402
+
+
+def __getattr__(name: str) -> object:
+    if hasattr(_settings, name):
+        return getattr(_settings, name)
+    return getattr(_definitions, name)
 
 
 def load_ini_mvp_plan():
@@ -46,11 +55,41 @@ def load_ini_mvp_plan():
 
 def main() -> None:
     """Generate only files owned by the AI profile generator."""
-    write_rule_outputs()
-    write_text(YAML_DIR / "Custom_Clash_AI.yaml", render_yaml(strict=False))
-    write_text(YAML_DIR / "Custom_Clash_AI_Strict.yaml", render_yaml(strict=True))
-    write_text(CFG_DIR / "Custom_Clash_AI.ini", render_ini())
-    write_distribution_manifest(include_process_rules=ENABLE_PROCESS_RULES)
+    catalog = load_catalog()
+    ini_mvp_plan = load_ini_mvp_plan()
+    distribution = load_distribution(AI_DISTRIBUTION_PATH)
+    include_process_rules = _settings.process_rules_enabled()
+    write_rule_outputs(catalog=catalog)
+    write_text(
+        YAML_DIR / "Custom_Clash_AI.yaml",
+        render_yaml(
+            strict=False,
+            catalog=catalog,
+            include_process_rules=include_process_rules,
+            account_plan=ini_mvp_plan,
+        ),
+    )
+    write_text(
+        YAML_DIR / "Custom_Clash_AI_Strict.yaml",
+        render_yaml(
+            strict=True,
+            catalog=catalog,
+            include_process_rules=include_process_rules,
+            account_plan=ini_mvp_plan,
+        ),
+    )
+    write_text(
+        CFG_DIR / "Custom_Clash_AI.ini",
+        render_ini(
+            ini_mvp_plan=ini_mvp_plan,
+            include_process_rules=include_process_rules,
+        ),
+    )
+    write_distribution_manifest(
+        include_process_rules=include_process_rules,
+        catalog=catalog,
+        distribution=distribution,
+    )
     print("Generated AI profile outputs.")
 
 
@@ -83,7 +122,7 @@ def cli(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     if args.list_managed_pathspecs:
-        print("\n".join(managed_git_pathspecs(include_process_rules=ENABLE_PROCESS_RULES)))
+        print("\n".join(managed_git_pathspecs(include_process_rules=_settings.process_rules_enabled())))
         return
     if args.migrate_supporting_rules:
         migrate_custom_direct_supporting_rules()

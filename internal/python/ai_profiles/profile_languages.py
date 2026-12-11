@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from types import MappingProxyType
 
+from ._validation_primitives import require_versioned_mapping
 from .settings import CATALOG_PATHS
 
 _EXPECTED_LANGUAGES = {"en", "zh-Hant", "zh-Hans"}
@@ -14,37 +15,57 @@ _EXPECTED_YAML_SECTIONS = {
 }
 
 
-def _is_yaml_comment(value: object) -> bool:
-    return (
-        isinstance(value, str)
-        and value.startswith("#")
-        and not any(
-            ord(character) < 0x20
-            or 0x7F <= ord(character) <= 0x9F
-            or character in "\u2028\u2029"
-            for character in value
-        )
+def _has_unsafe_controls(value: str) -> bool:
+    return any(
+        ord(character) < 0x20
+        or 0x7F <= ord(character) <= 0x9F
+        or character in "\u2028\u2029"
+        for character in value
     )
+
+
+def _is_yaml_comment(value: object) -> bool:
+    return isinstance(value, str) and value.startswith("#") and not _has_unsafe_controls(value)
 
 
 def _is_ini_comment(value: object) -> bool:
-    return (
-        isinstance(value, str)
-        and value.startswith(";")
-        and not any(
-            ord(character) < 0x20
-            or 0x7F <= ord(character) <= 0x9F
-            or character in "\u2028\u2029"
-            for character in value
-        )
-    )
+    return isinstance(value, str) and value.startswith(";") and not _has_unsafe_controls(value)
+
+
+def _is_safe_text(value: object, *, allow_empty: bool = False) -> bool:
+    return isinstance(value, str) and (allow_empty or bool(value)) and not _has_unsafe_controls(value)
+
+
+_LANGUAGE_CACHE: dict[object, tuple[int, int, tuple[str, MappingProxyType]]] = {}
+
+
+def clear_profile_languages_cache() -> None:
+    _LANGUAGE_CACHE.clear()
+
+
+def load_profile_languages() -> tuple[str, MappingProxyType]:
+    path = CATALOG_PATHS.resolve("profile-languages").resolve()
+    stat = path.stat()
+    cached = _LANGUAGE_CACHE.get(path)
+    if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        return cached[2]
+    loaded = _load_profile_languages_uncached(path)
+    _LANGUAGE_CACHE[path] = (stat.st_mtime_ns, stat.st_size, loaded)
+    return loaded
 
 
 def _load_profile_languages() -> tuple[str, MappingProxyType]:
-    path = CATALOG_PATHS.resolve("profile-languages")
-    document = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(document, dict) or document.get("schemaVersion") != 1:
-        raise RuntimeError("Profile language catalog must use schemaVersion 1")
+    return load_profile_languages()
+
+
+def _load_profile_languages_uncached(path=None) -> tuple[str, MappingProxyType]:
+    resolved_path = path if path is not None else CATALOG_PATHS.resolve("profile-languages")
+    document = require_versioned_mapping(
+        json.loads(resolved_path.read_text(encoding="utf-8")),
+        label="Profile language catalog",
+        schema_version=1,
+        error_cls=RuntimeError,
+    )
     default_language = document.get("defaultLanguage")
     languages = document.get("languages")
     if not isinstance(languages, dict) or set(languages) != _EXPECTED_LANGUAGES:
@@ -63,16 +84,16 @@ def _load_profile_languages() -> tuple[str, MappingProxyType]:
         sections = entry["sections"]
         ini_provider_notes = entry["optionalProviderNotes"]
         yaml_copy = entry["yaml"]
-        if not isinstance(header, list) or not header or any(not isinstance(line, str) for line in header):
+        if not isinstance(header, list) or not header or any(not _is_safe_text(line) for line in header):
             raise RuntimeError(f"Profile language header is invalid: {language}")
         if (
             not isinstance(footer, list)
             or not footer
-            or any(not isinstance(line, str) or not line.startswith(";") for line in footer)
+            or any(not _is_ini_comment(line) for line in footer)
         ):
             raise RuntimeError(f"Profile language footer must contain semicolon-prefixed comments: {language}")
         if not isinstance(sections, dict) or any(
-            not isinstance(key, str) or not isinstance(value, str)
+            not _is_safe_text(key) or not _is_safe_text(value)
             for key, value in sections.items()
         ):
             raise RuntimeError(f"Profile language section names are invalid: {language}")
@@ -98,17 +119,7 @@ def _load_profile_languages() -> tuple[str, MappingProxyType]:
         if (
             not isinstance(titles, dict)
             or set(titles) != {"balanced", "strict"}
-            or any(
-                not isinstance(title, str)
-                or not title
-                or any(
-                    ord(character) < 0x20
-                    or 0x7F <= ord(character) <= 0x9F
-                    or character in "\u2028\u2029"
-                    for character in title
-                )
-                for title in titles.values()
-            )
+            or any(not _is_safe_text(title) for title in titles.values())
         ):
             raise RuntimeError(f"Profile YAML titles are invalid: {language}")
         if (
@@ -168,5 +179,12 @@ def _load_profile_languages() -> tuple[str, MappingProxyType]:
     return default_language, MappingProxyType(frozen)
 
 
-PROFILE_DEFAULT_LANGUAGE, PROFILE_COMMENT_COPY = _load_profile_languages()
-PROFILE_LANGUAGES = tuple(PROFILE_COMMENT_COPY)
+def __getattr__(name: str):
+    if name in {"PROFILE_DEFAULT_LANGUAGE", "PROFILE_COMMENT_COPY", "PROFILE_LANGUAGES"}:
+        default_language, copy = load_profile_languages()
+        if name == "PROFILE_DEFAULT_LANGUAGE":
+            return default_language
+        if name == "PROFILE_COMMENT_COPY":
+            return copy
+        return tuple(copy)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

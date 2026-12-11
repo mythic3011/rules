@@ -36,12 +36,10 @@ from .models import (
     ServiceSpec,
     SubconverterGroupSpec,
     SubconverterPlan,
+    service_auto_group_name,
 )
 from .plans.ini_mvp import IniMvpPlan
 from .routing_ir import cluster_ini_rules, project_ini_rule, project_rule_provider, ruleset_rule
-
-def service_auto_group_name(service_group: str) -> str:
-    return f"{service_group} · 固定節點"
 
 
 def service_region_groups(service: ServiceSpec, catalog: Catalog | None = None) -> tuple[str, ...]:
@@ -261,14 +259,22 @@ def _compile_routing_entries(
 ) -> tuple[RoutingEntry, ...]:
     entries: list[RoutingEntry] = [
         *_compile_foundation_routing_rules(catalog),
-        *ai_rules,
     ]
 
     if not strict:
         entries.extend(
             _companion_routing_rule(rule)
             for rule in catalog.companion_rulesets
-            if rule.mihomo and rule.category != "privacy"
+            if rule.mihomo and rule.category == "other"
+        )
+
+    entries.extend(ai_rules)
+
+    if not strict:
+        entries.extend(
+            _companion_routing_rule(rule)
+            for rule in catalog.companion_rulesets
+            if rule.mihomo and rule.category not in {"privacy", "other"}
         )
 
         if include_process_rules:
@@ -438,7 +444,7 @@ def _compile_companion_rule_clusters(catalog: Catalog) -> tuple[IniRuleCluster, 
             [
                 (rule.subconverter_cluster, (_companion_routing_rule(rule),))
                 for rule in catalog.companion_rulesets
-                if rule.category != "privacy"
+                if rule.category not in {"privacy", "other"}
             ],
             emit_unclustered=False,
         ),
@@ -725,11 +731,16 @@ def compile_subconverter_plan(
         raise RuntimeError("INI MVP account-protected service group does not match its canonical service")
     if not before_legacy or before_legacy[-1].target != protected_group:
         raise RuntimeError("INI MVP legacy account rule must remain last in beforeLegacy")
+    pre_ai_rules = tuple(
+        project_ini_rule(_companion_routing_rule(rule))
+        for rule in catalog.companion_rulesets
+        if rule.category == "other" and rule.subconverter_cluster is not None
+    )
     protected_legacy_rule = before_legacy[-1]
     protected_service_rules = tuple(
         project_ini_rule(rule) for rule in _service_routing_rules(protected_service)
     )
-    before_legacy = (*before_legacy[:-1], *protected_service_rules, protected_legacy_rule)
+    before_legacy = (*pre_ai_rules, *before_legacy[:-1], *protected_service_rules, protected_legacy_rule)
     after_legacy = tuple(_normalize_ini_rule(record) for record in ini_mvp["rules"]["afterLegacy"])
     mvp_groups = tuple(_normalize_ini_group(group) for group in ini_mvp["groups"])
     region_stable_groups, account_group, session_groups = _partition_ini_mvp_groups(
@@ -777,6 +788,7 @@ def compile_subconverter_plan(
             catalog,
             protected_service_id=ini_mvp["accountProtection"]["serviceId"],
             protected_group_name=protected_group,
+            ini_mvp_plan=ini_mvp,
         )
     return plan
 

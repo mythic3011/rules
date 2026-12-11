@@ -23,6 +23,7 @@ from .models import (
     SubconverterGroupSpec,
     SubconverterServicePolicy,
 )
+from .paths import CatalogPaths
 from .schema import (
     CatalogDocuments,
     CompanionRuleDecl,
@@ -37,7 +38,7 @@ from .schema import (
     SubconverterGroupDecl,
     load_catalog_documents,
 )
-from .settings import AI_CATALOG_DIR
+from .settings import AI_CATALOG_DIR, AI_SOURCES_DIR
 from .upstream_sources import load_upstream_source_manifest
 
 
@@ -603,9 +604,49 @@ def compile_catalog(documents: CatalogDocuments) -> Catalog:
     )
 
 
+_CATALOG_CACHE: dict[Path, tuple[tuple[tuple[Path, int, int], ...], Catalog]] = {}
+
+
+def clear_catalog_cache() -> None:
+    _CATALOG_CACHE.clear()
+
+
+def _catalog_snapshot(catalog_dir: Path) -> tuple[tuple[Path, int, int], ...] | None:
+    paths = CatalogPaths(catalog_dir)
+    upstream_path = (
+        AI_SOURCES_DIR if catalog_dir == AI_CATALOG_DIR.resolve() else catalog_dir / "sources"
+    ) / "upstream-sources.json"
+    tracked = (
+        paths.resolve("profile"),
+        paths.resolve("regions"),
+        paths.resolve("services"),
+        paths.resolve("companion-rules"),
+        paths.resolve("external-routing"),
+        upstream_path,
+    )
+    entries: list[tuple[Path, int, int]] = []
+    try:
+        for file_path in tracked:
+            resolved = file_path.resolve()
+            stat = resolved.stat()
+            entries.append((resolved, stat.st_mtime_ns, stat.st_size))
+    except OSError:
+        return None
+    return tuple(entries)
+
+
 def load_catalog(catalog_dir: Path | None = None) -> Catalog:
     catalog_dir = catalog_dir or AI_CATALOG_DIR
-    return compile_catalog(load_catalog_documents(catalog_dir))
+    resolved_dir = catalog_dir.resolve()
+    snapshot = _catalog_snapshot(resolved_dir)
+    if snapshot is not None:
+        cached = _CATALOG_CACHE.get(resolved_dir)
+        if cached is not None and cached[0] == snapshot:
+            return cached[1]
+    catalog = compile_catalog(load_catalog_documents(catalog_dir))
+    if snapshot is not None:
+        _CATALOG_CACHE[resolved_dir] = (snapshot, catalog)
+    return catalog
 
 
 def service_from_legacy(value: dict[str, object]) -> ServiceSpec:

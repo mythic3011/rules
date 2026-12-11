@@ -7,6 +7,11 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, Mapping
 
+from ._validation_primitives import (
+    require_bool,
+    require_non_empty_str,
+    require_versioned_mapping,
+)
 from .settings import CATALOG_PATHS, ROOT
 
 OutputFormat = Literal["ini", "yaml"]
@@ -33,10 +38,17 @@ class ProfileTemplateRegistry:
 
     @classmethod
     def load(cls) -> ProfileTemplateRegistry:
-        path = CATALOG_PATHS.resolve("profile-templates")
-        document = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(document, dict) or document.get("schemaVersion") != 1:
-            raise RuntimeError("Profile template catalog must use schemaVersion 1")
+        path = CATALOG_PATHS.resolve("profile-templates").resolve()
+        stat = path.stat()
+        cached = _PROFILE_TEMPLATE_CACHE.get(path)
+        if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+            return cached[2]
+        document = require_versioned_mapping(
+            json.loads(path.read_text(encoding="utf-8")),
+            label="Profile template catalog",
+            schema_version=1,
+            error_cls=RuntimeError,
+        )
         entries = document.get("templates")
         defaults = document.get("defaultByFormat")
         if not isinstance(entries, list) or not isinstance(defaults, dict):
@@ -58,12 +70,19 @@ class ProfileTemplateRegistry:
                 raise RuntimeError("Profile template ID is invalid")
             if output_format not in {"ini", "yaml"}:
                 raise RuntimeError(f"Unsupported profile output format: {output_format}")
-            if not isinstance(relative_path, str) or not relative_path:
-                raise RuntimeError(f"Profile template path is required: {template_id}")
-            if not isinstance(name, str) or not name or not isinstance(description, str):
+            relative_path = require_non_empty_str(
+                entry.get("path"), f"Profile template path ({template_id})", error_cls=RuntimeError
+            )
+            name = require_non_empty_str(
+                entry.get("name"), f"Profile template name ({template_id})", error_cls=RuntimeError
+            )
+            if not isinstance(description, str):
                 raise RuntimeError(f"Profile template metadata is incomplete: {template_id}")
-            if not isinstance(supports_options, bool):
-                raise RuntimeError(f"Profile template option metadata is invalid: {template_id}")
+            supports_options = require_bool(
+                entry.get("supportsProfileOptions"),
+                f"Profile template option metadata ({template_id})",
+                error_cls=RuntimeError,
+            )
             if dns_egress_group is not None and (
                 output_format != "yaml"
                 or not isinstance(dns_egress_group, str)
@@ -98,11 +117,13 @@ class ProfileTemplateRegistry:
         for output_format, default_id in defaults.items():
             if not isinstance(default_id, str) or (output_format, default_id) not in by_key:
                 raise RuntimeError(f"Unknown default profile template: {output_format}/{default_id}")
-        return cls(
+        registry = cls(
             default_by_format=MappingProxyType(dict(defaults)),
             templates=tuple(templates),
             _by_key=MappingProxyType(by_key),
         )
+        _PROFILE_TEMPLATE_CACHE[path] = (stat.st_mtime_ns, stat.st_size, registry)
+        return registry
 
     def get(self, output_format: OutputFormat, template_id: str) -> ProfileTemplate:
         try:
@@ -112,6 +133,13 @@ class ProfileTemplateRegistry:
 
     def for_format(self, output_format: OutputFormat) -> tuple[ProfileTemplate, ...]:
         return tuple(template for template in self.templates if template.output_format == output_format)
+
+
+_PROFILE_TEMPLATE_CACHE: dict[Path, tuple[int, int, ProfileTemplateRegistry]] = {}
+
+
+def clear_profile_template_cache() -> None:
+    _PROFILE_TEMPLATE_CACHE.clear()
 
 
 def load_profile_template_registry() -> ProfileTemplateRegistry:

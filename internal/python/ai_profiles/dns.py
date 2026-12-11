@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from ._validation_primitives import require_non_empty_str, require_string_list, require_versioned_mapping
 from .common import yaml_string
 from .models import Catalog, DnsPolicySpec
 from .paths import CatalogPaths
@@ -46,27 +47,40 @@ class _DnsSettings:
 
 
 def _string(value: object, field: str) -> str:
-    if not isinstance(value, str) or not value:
-        raise RuntimeError(f"AI DNS field must be a non-empty string: {field}")
-    return value
+    return require_non_empty_str(value, f"AI DNS {field}", error_cls=RuntimeError)
 
 
 def _string_list(value: object, field: str) -> tuple[str, ...]:
-    if not isinstance(value, list) or not value or any(not isinstance(item, str) or not item for item in value):
-        raise RuntimeError(f"AI DNS field must be a non-empty string list: {field}")
-    return tuple(value)
+    return require_string_list(value, f"AI DNS {field}", allow_empty=False, error_cls=RuntimeError)
+
+
+_DNS_SETTINGS_CACHE: dict[Path, tuple[int, int, _DnsSettings]] = {}
+
+
+def clear_dns_settings_cache() -> None:
+    _DNS_SETTINGS_CACHE.clear()
 
 
 def _load_dns_settings(path: Path) -> _DnsSettings:
+    resolved = path.resolve()
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        stat = resolved.stat()
+    except OSError as exc:
+        raise RuntimeError(f"AI DNS settings are unavailable or invalid: {path}") from exc
+    cached = _DNS_SETTINGS_CACHE.get(resolved)
+    if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        return cached[2]
+    try:
+        raw = json.loads(resolved.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"AI DNS settings are unavailable or invalid: {path}") from exc
-    if not isinstance(value, dict) or set(value) != _DNS_KEYS:
-        raise RuntimeError(f"AI DNS settings have unknown or incomplete shape: {path}")
-    version = value.get("schemaVersion")
-    if type(version) is not int or version != _DNS_SCHEMA_VERSION:
-        raise RuntimeError(f"Unsupported AI DNS settings schema: {path}")
+    value = require_versioned_mapping(
+        raw,
+        label=f"AI DNS settings ({path})",
+        schema_version=_DNS_SCHEMA_VERSION,
+        required_keys=_DNS_KEYS,
+        error_cls=RuntimeError,
+    )
     if value.get("ipv6") is not False:
         raise RuntimeError("AI DNS ipv6 must remain disabled to prevent IPv6 DNS escape")
     enhanced_mode = _string(value.get("enhancedMode"), "enhancedMode")
@@ -75,7 +89,7 @@ def _load_dns_settings(path: Path) -> _DnsSettings:
     fake_ip_filter_mode = _string(value.get("fakeIpFilterMode"), "fakeIpFilterMode")
     if fake_ip_filter_mode not in {"blacklist", "whitelist", "rule"}:
         raise RuntimeError("AI DNS fakeIpFilterMode is unsupported")
-    return _DnsSettings(
+    loaded = _DnsSettings(
         dns_proxy_group_key=_string(value.get("dnsProxyGroupKey"), "dnsProxyGroupKey"),
         default_resolver_set=_string(value.get("defaultResolverSet"), "defaultResolverSet"),
         nameserver_resolver_set=_string(value.get("nameserverResolverSet"), "nameserverResolverSet"),
@@ -88,6 +102,8 @@ def _load_dns_settings(path: Path) -> _DnsSettings:
         fake_ip_filter=_string_list(value.get("fakeIpFilter"), "fakeIpFilter"),
         fake_ip_filter_mode=fake_ip_filter_mode,
     )
+    _DNS_SETTINGS_CACHE[resolved] = (stat.st_mtime_ns, stat.st_size, loaded)
+    return loaded
 
 
 def _resolver_parts(
@@ -166,14 +182,13 @@ def _validate_dns_group(profile: ProfileDocument, group_key: str) -> None:
 
 def _routed_resolver(
     resolver: str,
-    profile: ProfileDocument,
+    known_resolvers: frozenset[str],
     direct_resolvers: frozenset[str],
     bootstrap_resolvers: frozenset[str],
     dns_group: str,
     field: str,
 ) -> str:
-    known = {item for resolver_set in profile.dns_resolver_sets.values() for item in resolver_set}
-    if resolver not in known:
+    if resolver not in known_resolvers:
         raise RuntimeError(f"AI DNS policy references an undeclared resolver: {field}")
     _scheme, _hostname, address = _resolver_parts(resolver, field)
     if resolver in bootstrap_resolvers:
@@ -189,11 +204,17 @@ def _yaml_list(lines: list[str], key: str, values: tuple[str, ...]) -> None:
     lines.extend(f"    - {yaml_string(value)}" for value in values)
 
 
-def render_dns_config(catalog: Catalog, policies: tuple[DnsPolicySpec, ...]) -> str:
+def render_dns_config(
+    catalog: Catalog,
+    policies: tuple[DnsPolicySpec, ...],
+    *,
+    profile: ProfileDocument | None = None,
+    dns_settings: _DnsSettings | None = None,
+) -> str:
     """Render validated DNS settings and explicitly routed resolver policies."""
     paths = CatalogPaths(catalog.catalog_dir)
-    settings = _load_dns_settings(paths.resolve("dns"))
-    profile = load_profile_document(paths.resolve("profile"))
+    settings = dns_settings if dns_settings is not None else _load_dns_settings(paths.resolve("dns"))
+    profile = profile if profile is not None else load_profile_document(paths.resolve("profile"))
     group_key = settings.dns_proxy_group_key
     try:
         dns_group = catalog.group(group_key)
@@ -230,6 +251,9 @@ def render_dns_config(catalog: Catalog, policies: tuple[DnsPolicySpec, ...]) -> 
 
     direct_set = frozenset(direct_resolvers)
     bootstrap_set = frozenset(bootstrap_resolvers)
+    known_resolvers = frozenset(
+        item for resolver_set in profile.dns_resolver_sets.values() for item in resolver_set
+    )
     routed_policies: list[tuple[str, tuple[str, ...]]] = []
     for index, policy in enumerate(sorted_policies):
         selector = _string(policy.selector, f"policies[{index}].selector")
@@ -238,7 +262,7 @@ def render_dns_config(catalog: Catalog, policies: tuple[DnsPolicySpec, ...]) -> 
         resolvers = tuple(
             _routed_resolver(
                 resolver,
-                profile,
+                known_resolvers,
                 direct_set,
                 bootstrap_set,
                 dns_group,

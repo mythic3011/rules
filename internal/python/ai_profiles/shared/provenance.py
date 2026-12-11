@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from ..settings import REPO_URL
+from ..settings import repo_url
 from .templates import load_json
 
 _PROVENANCE_CONFIG = "internal/config/generation/provenance.json"
@@ -29,8 +29,9 @@ def canonical_digest(data: object) -> str:
 def load_provenance() -> dict[str, str]:
     config = load_json(_PROVENANCE_CONFIG)
     source_path = config["sourcePath"]
+    current_repo_url = repo_url()
     return {
         "generator": config["generator"],
-        "repository": REPO_URL,
-        "source": f"{REPO_URL}/blob/main/{source_path}",
+        "repository": current_repo_url,
+        "source": f"{current_repo_url}/blob/main/{source_path}",
     }

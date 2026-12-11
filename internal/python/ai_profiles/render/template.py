@@ -4,13 +4,21 @@ import re
 from pathlib import Path
 from typing import Mapping
 
-
 _PLACEHOLDER_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
+_TEMPLATE_CACHE: dict[Path, tuple[tuple[int, int], str]] = {}
 
 
 def load_template(path: Path) -> str:
+    resolved = path.resolve()
     try:
-        return path.read_text(encoding="utf-8").rstrip("\n")
+        stat = resolved.stat()
+        key = (stat.st_mtime_ns, stat.st_size)
+        cached = _TEMPLATE_CACHE.get(resolved)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        content = resolved.read_text(encoding="utf-8").rstrip("\n")
+        _TEMPLATE_CACHE[resolved] = (key, content)
+        return content
     except OSError as exc:
         raise RuntimeError(f"Template is unavailable: {path}") from exc
 
@@ -28,11 +36,4 @@ def render_template(template: str, values: Mapping[str, str]) -> str:
             details.append(f"unexpected={sorted(unexpected)}")
         raise RuntimeError("Template values do not match placeholders: " + ", ".join(details))
 
-    rendered = template
-    for name in sorted(placeholders):
-        rendered = rendered.replace(f"{{{{{name}}}}}", values[name])
-
-    unresolved = _PLACEHOLDER_RE.findall(rendered)
-    if unresolved:
-        raise RuntimeError(f"Template has unresolved placeholders: {sorted(set(unresolved))}")
-    return rendered
+    return _PLACEHOLDER_RE.sub(lambda match: values[match.group(1)], template)

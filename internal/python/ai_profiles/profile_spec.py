@@ -20,17 +20,18 @@ from .models import (
     RegionSpec,
     SubconverterPlan,
 )
+from . import settings as _settings
 from .profile_templates import load_profile_template_registry
-from .profile_languages import PROFILE_COMMENT_COPY
+from .profile_languages import load_profile_languages
 from .service_groups import (
     ServiceGroupError,
     ServiceGroupSpec,
     ResolvedServiceGroupSpec,
     apply_service_groups_to_subconverter_plan,
+    combine_filter,
     ini_service_group_entries,
     normalize_service_group_layout,
 )
-from .settings import BASE_URL
 
 ProfileLanguage = Literal["en", "zh-Hant", "zh-Hans"]
 
@@ -121,8 +122,23 @@ def canonicalize_region_id(value: str, catalog: Catalog) -> str:
     return region_id
 
 
-def _canonicalize_many(values: Iterable[str], catalog: Catalog) -> tuple[str, ...]:
-    return _dedupe(canonicalize_region_id(value, catalog) for value in values)
+def _canonicalize_many(
+    values: Iterable[str],
+    catalog: Catalog,
+    *,
+    alias_map: dict[str, str] | None = None,
+) -> tuple[str, ...]:
+    aliases = alias_map if alias_map is not None else region_alias_map(catalog)
+    resolved: list[str] = []
+    for value in values:
+        key = _normalize_alias(value)
+        if not key:
+            raise ProfileSpecError("Region value cannot be empty")
+        region_id = aliases.get(key)
+        if region_id is None:
+            raise ProfileSpecError(f"Unknown region: {value}")
+        resolved.append(region_id)
+    return _dedupe(resolved)
 
 
 def _canonicalize_services(values: Iterable[str], catalog: Catalog) -> tuple[str, ...]:
@@ -141,10 +157,11 @@ def _canonicalize_services(values: Iterable[str], catalog: Catalog) -> tuple[str
     return _dedupe(result)
 
 
-def _service_ini_rule_refs(service) -> set[tuple[str, str]]:
+def _service_ini_rule_refs(service, *, current_base_url: str | None = None) -> set[tuple[str, str]]:
+    resolved_base_url = _settings.base_url() if current_base_url is None else current_base_url
     refs: set[tuple[str, str]] = set()
     if service.payload:
-        refs.add(("remote-classical", f"{BASE_URL}/rule/{service.file}"))
+        refs.add(("remote-classical", f"{resolved_base_url}/rule/{service.file}"))
     for source in service.upstream_rules:
         if isinstance(source, GeositeRuleSource):
             refs.add(("geosite", source.value))
@@ -155,11 +172,12 @@ def _service_ini_rule_refs(service) -> set[tuple[str, str]]:
 
 
 def _service_rule_owners(catalog: Catalog) -> dict[tuple[str, str], set[str]]:
+    current_base_url = _settings.base_url()
     owners: dict[tuple[str, str], set[str]] = {}
     for service in catalog.services:
         if "subconverter" not in service.projections:
             continue
-        for ref in _service_ini_rule_refs(service):
+        for ref in _service_ini_rule_refs(service, current_base_url=current_base_url):
             owners.setdefault(ref, set()).add(service.id)
     return owners
 
@@ -177,9 +195,10 @@ def resolve_profile_spec(
     except ValueError as exc:
         raise ProfileSpecError(str(exc)) from exc
 
-    disabled = _canonicalize_many(spec.disabled_node_regions, catalog)
-    only = _canonicalize_many(spec.only_node_regions, catalog)
-    preferred = _canonicalize_many(spec.preferred_node_regions, catalog)
+    alias_map = region_alias_map(catalog)
+    disabled = _canonicalize_many(spec.disabled_node_regions, catalog, alias_map=alias_map)
+    only = _canonicalize_many(spec.only_node_regions, catalog, alias_map=alias_map)
+    preferred = _canonicalize_many(spec.preferred_node_regions, catalog, alias_map=alias_map)
     disabled_services = _canonicalize_services(spec.disabled_services, catalog)
     preferred_services = _canonicalize_services(spec.preferred_services, catalog)
 
@@ -196,7 +215,7 @@ def resolve_profile_spec(
         raise ProfileSpecError("allowDirect must be a boolean")
     if spec.fail_closed is not None and not isinstance(spec.fail_closed, bool):
         raise ProfileSpecError("failClosed must be a boolean")
-    if spec.language is not None and spec.language not in PROFILE_COMMENT_COPY:
+    if spec.language is not None and spec.language not in load_profile_languages()[1]:
         raise ProfileSpecError("language is not defined in the profile language catalog")
 
     has_dynamic_options = any(
@@ -234,10 +253,12 @@ def resolve_profile_spec(
         )
 
     if only:
-        active = tuple(region for region in routable if region in set(only))
+        only_set = set(only)
+        active = tuple(region for region in routable if region in only_set)
         include_other = False
     else:
-        active = tuple(region for region in routable if region not in set(disabled))
+        disabled_set = set(disabled)
+        active = tuple(region for region in routable if region not in disabled_set)
         include_other = True
 
     if not active:
@@ -250,7 +271,8 @@ def resolve_profile_spec(
             + ", ".join(sorted(invalid_preferred))
         )
 
-    active_order = (*preferred, *(region for region in active if region not in set(preferred)))
+    preferred_set = set(preferred)
+    active_order = (*preferred, *(region for region in active if region not in preferred_set))
     service_groups = None
     if spec.service_groups is not None:
         from .compiler import compile_subconverter_plan
@@ -297,40 +319,19 @@ def resolve_profile_spec(
 
 
 def _negative_filter(existing: str | None, blocked_terms: tuple[str, ...]) -> str | None:
-    if not blocked_terms:
-        return existing
-    blocked = "|".join(f"(?:{term})" for term in blocked_terms)
-    if existing is None:
-        return rf"(?i)^(?!.*(?:{blocked})).*$"
-
-    body = existing
-    if body.startswith("(?i)"):
-        body = body[4:]
-    if body.startswith("^"):
-        body = body[1:]
-    if body.endswith("$"):
-        body = body[:-1]
-    return rf"(?i)^(?!.*(?:{blocked}))(?:{body})$"
+    return combine_filter(existing, blocked_terms, positive=False)
 
 
 def _positive_filter(existing: str | None, allowed_terms: tuple[str, ...]) -> str | None:
-    if not allowed_terms:
-        return existing
-    allowed = "|".join(f"(?:{term})" for term in allowed_terms)
-    if existing is None:
-        return rf"(?i)^(?=.*(?:{allowed})).*$"
-
-    body = existing
-    if body.startswith("(?i)"):
-        body = body[4:]
-    if body.startswith("^"):
-        body = body[1:]
-    if body.endswith("$"):
-        body = body[:-1]
-    return rf"(?i)^(?=.*(?:{allowed}))(?:{body})$"
+    return combine_filter(existing, allowed_terms, positive=True)
 
 
 def _region_for_stable_group(group: IniSelectGroup, catalog: Catalog) -> str | None:
+    primary_ids = {region.id for region in catalog.primary_regions}
+    for key in catalog.stable_group_keys():
+        region_id = key.removesuffix("-stable")
+        if region_id in primary_ids and group.name == catalog.group(key):
+            return region_id
     filters = [candidate.value for candidate in group.candidates if candidate.kind == "node-filter"]
     if len(filters) != 1:
         return None
@@ -446,7 +447,7 @@ def _blocked_and_allowed_terms(
 def _rewrite_proxy_group_filter(
     group: IniProxyGroup,
     *,
-    catalog: Catalog,
+    region_group_names: frozenset[str],
     resolved: ResolvedProfileSpec,
     blocked_terms: tuple[str, ...],
     allowed_terms: tuple[str, ...],
@@ -454,14 +455,12 @@ def _rewrite_proxy_group_filter(
     filter_pattern = group.filter_pattern
     # Never turn a group-reference-only selector into a raw-node selector.
     # Regional pools already have their own narrow membership filters.
-    if filter_pattern is None or group.name in _region_group_map(catalog):
+    if filter_pattern is None or group.name in region_group_names:
         return filter_pattern
     if group.kind == "select":
         if resolved.include_other_region:
             return _negative_filter(filter_pattern, blocked_terms)
         return _positive_filter(filter_pattern, allowed_terms)
-    if group.name == catalog.group("other"):
-        return _negative_filter(filter_pattern, blocked_terms)
     return filter_pattern
 
 
@@ -471,25 +470,16 @@ def _rewrite_section(
     catalog: Catalog,
     resolved: ResolvedProfileSpec,
     ordering_group_map: dict[str, str],
+    region_group_names: frozenset[str],
     removed_groups: set[str],
     service_group_map: dict[str, str],
-    extra_disabled_groups: frozenset[str],
+    service_group_values: frozenset[str],
+    disabled_groups: set[str],
+    disabled_rule_refs: set[tuple[str, str]],
     blocked_terms: tuple[str, ...],
     allowed_terms: tuple[str, ...],
     deny_rules: tuple[IniRule, ...],
 ):
-    group_members: dict[str, set[str]] = {}
-    for service in catalog.services:
-        if "subconverter" in service.projections:
-            group_members.setdefault(service.group, set()).add(service.id)
-    disabled_services = set(resolved.disabled_service_ids)
-    disabled_groups = {
-        group for group, members in group_members.items() if members and members <= disabled_services
-    } | set(extra_disabled_groups)
-    disabled_rule_refs = {
-        ref for ref, owners in _service_rule_owners(catalog).items()
-        if owners & disabled_services
-    }
     preferred_groups = list(dict.fromkeys(
         service_group_map[service_id]
         for service_id in resolved.preferred_service_ids
@@ -594,11 +584,12 @@ def _rewrite_section(
             by_group = {selector.group.name: selector for selector in selectors}
             positions = [
                 index for index, selector in enumerate(selectors)
-                if selector.group.name in service_group_map.values()
+                if selector.group.name in service_group_values
             ]
             names = list(dict.fromkeys(selectors[index].group.name for index in positions))
             ordered_names = [name for name in preferred_groups if name in by_group]
-            ordered_names.extend(name for name in names if name not in ordered_names)
+            ordered_name_set = set(ordered_names)
+            ordered_names.extend(name for name in names if name not in ordered_name_set)
             ordered_values = [by_group[name] for name in ordered_names]
             for index, selector in zip(positions, ordered_values, strict=False):
                 selectors[index] = selector
@@ -623,6 +614,8 @@ def _rewrite_section(
             candidates = (IniCandidate("group-ref", fallback_target),)
         if group.name in disabled_groups:
             candidates = (IniCandidate("group-ref", reject_group),)
+        if not candidates and (isinstance(group, IniSelectGroup) or group.kind == "select"):
+            candidates = (IniCandidate("group-ref", reject_group),)
         candidates = reject_first(candidates)
         if isinstance(group, IniSelectGroup):
             groups.append(replace(group, candidates=candidates))
@@ -634,7 +627,7 @@ def _rewrite_section(
                 candidates=candidates,
                 filter_pattern=_rewrite_proxy_group_filter(
                     group,
-                    catalog=catalog,
+                    region_group_names=region_group_names,
                     resolved=resolved,
                     blocked_terms=blocked_terms,
                     allowed_terms=allowed_terms,
@@ -687,6 +680,7 @@ def apply_profile_spec_to_subconverter_plan(
     *,
     protected_service_id: str | None = None,
     protected_group_name: str | None = None,
+    ini_mvp_plan=None,
 ) -> SubconverterPlan:
     if resolved.base_profile != "ai-balanced":
         raise ProfileSpecError(
@@ -695,8 +689,11 @@ def apply_profile_spec_to_subconverter_plan(
     stable_region_groups = _stable_region_groups(plan, catalog)
     removed_groups = _removed_groups(resolved, catalog, stable_region_groups)
     blocked_terms, allowed_terms = _blocked_and_allowed_terms(resolved, catalog)
-    ordering_group_map = {**_region_group_map(catalog), **stable_region_groups}
+    region_groups = _region_group_map(catalog)
+    region_group_names = frozenset(region_groups)
+    ordering_group_map = {**region_groups, **stable_region_groups}
     service_group_map = {service.id: service.group for service in catalog.services}
+    service_group_values = frozenset(service_group_map.values())
     reject_group = catalog.group("reject")
     disabled_services = set(resolved.disabled_service_ids)
     extra_disabled_groups = frozenset(
@@ -704,6 +701,13 @@ def apply_profile_spec_to_subconverter_plan(
         if protected_service_id in disabled_services and protected_group_name is not None
         else set()
     )
+    group_members: dict[str, set[str]] = {}
+    for service in catalog.services:
+        if "subconverter" in service.projections:
+            group_members.setdefault(service.group, set()).add(service.id)
+    disabled_groups = {
+        group for group, members in group_members.items() if members and members <= disabled_services
+    } | set(extra_disabled_groups)
     rule_owners = _service_rule_owners(catalog)
     disabled_rule_refs = {
         ref for ref, owners in rule_owners.items() if owners & disabled_services
@@ -719,27 +723,33 @@ def apply_profile_spec_to_subconverter_plan(
                 for rule in cluster.rules
                 if (rule.kind, rule.url if rule.url is not None else rule.value) in disabled_rule_refs
             )
+    unique_deny_rules = tuple(dict.fromkeys(deny_rules))
     rewritten_sections = [
         _rewrite_section(
             section,
             catalog=catalog,
             resolved=resolved,
             ordering_group_map=ordering_group_map,
+            region_group_names=region_group_names,
             removed_groups=removed_groups,
             service_group_map=service_group_map,
-            extra_disabled_groups=extra_disabled_groups,
+            service_group_values=service_group_values,
+            disabled_groups=disabled_groups,
+            disabled_rule_refs=disabled_rule_refs,
             blocked_terms=blocked_terms,
             allowed_terms=allowed_terms,
-            deny_rules=tuple(dict.fromkeys(deny_rules)),
+            deny_rules=unique_deny_rules,
         )
         for section in plan.sections
     ]
     if resolved.service_groups is not None:
         protected_id = protected_service_id
         if protected_id is None:
-            from .plans.ini_mvp import load_ini_mvp_plan
+            if ini_mvp_plan is None:
+                from .plans.ini_mvp import load_ini_mvp_plan
 
-            protected_id = load_ini_mvp_plan()["accountProtection"]["serviceId"]
+                ini_mvp_plan = load_ini_mvp_plan()
+            protected_id = ini_mvp_plan["accountProtection"]["serviceId"]
         try:
             rewritten_sections = list(
                 apply_service_groups_to_subconverter_plan(
@@ -749,7 +759,7 @@ def apply_profile_spec_to_subconverter_plan(
                     disabled_service_ids=resolved.disabled_service_ids,
                     fail_closed=resolved.fail_closed is True,
                     blocked_terms=blocked_terms,
-                    rule_owners=_service_rule_owners(catalog),
+                    rule_owners=rule_owners,
                     protected_service_id=protected_id,
                 ).sections
             )

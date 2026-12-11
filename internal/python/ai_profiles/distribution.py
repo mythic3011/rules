@@ -3,7 +3,19 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+from ._validation_primitives import (
+    require_bool,
+    require_exact_int,
+    require_https_url,
+    require_non_empty_str,
+    require_versioned_mapping,
+)
+from .io_utils import atomic_write_text
+
+if TYPE_CHECKING:
+    from .models import Catalog
 
 DistributionKind = Literal["jsdelivr-github", "github-raw"]
 VersionSource = Literal["ref", "sha"]
@@ -86,9 +98,7 @@ class DistributionCatalog:
 
 
 def _string(value: object, field: str) -> str:
-    if not isinstance(value, str) or not value:
-        raise RuntimeError(f"Distribution field must be a non-empty string: {field}")
-    return value
+    return require_non_empty_str(value, f"Distribution {field}", error_cls=RuntimeError)
 
 
 def _channel(record: object, field: str) -> DistributionChannel:
@@ -97,21 +107,24 @@ def _channel(record: object, field: str) -> DistributionChannel:
         raise RuntimeError(f"Distribution channel has invalid shape: {field}")
     channel_id = _string(record.get("id"), f"{field}.id")
     source_type = _string(record.get("type"), f"{field}.type")
-    base_url = _string(record.get("baseUrl"), f"{field}.baseUrl")
-    if not base_url.startswith("https://") or "{repository}" not in base_url or "{version}" not in base_url:
+    base_url = require_https_url(record.get("baseUrl"), f"{field}.baseUrl", error_cls=RuntimeError)
+    if "{repository}" not in base_url or "{version}" not in base_url:
         raise RuntimeError(f"Distribution source has invalid URL template: {field}.baseUrl")
-    priority = record.get("priority")
-    if type(priority) is not int or priority < 0:
-        raise RuntimeError(f"Distribution source priority must be a non-negative integer: {field}.priority")
-    enabled = record.get("enabled")
-    if type(enabled) is not bool:
-        raise RuntimeError(f"Distribution source enabled must be boolean: {field}.enabled")
-    health_check = record.get("healthCheck")
-    if health_check is not None and (not isinstance(health_check, str) or not health_check.startswith("https://")):
-        raise RuntimeError(f"Distribution source healthCheck must use HTTPS: {field}.healthCheck")
-    immutable = record.get("immutableRevisionSupport")
-    if type(immutable) is not bool:
-        raise RuntimeError(f"Distribution source immutableRevisionSupport must be boolean: {field}.immutableRevisionSupport")
+    priority = require_exact_int(
+        record.get("priority"), f"{field}.priority", minimum=0, error_cls=RuntimeError
+    )
+    enabled = require_bool(record.get("enabled"), f"{field}.enabled", error_cls=RuntimeError)
+    health_check_raw = record.get("healthCheck")
+    health_check = (
+        require_https_url(health_check_raw, f"{field}.healthCheck", error_cls=RuntimeError)
+        if health_check_raw is not None
+        else None
+    )
+    immutable = require_bool(
+        record.get("immutableRevisionSupport"),
+        f"{field}.immutableRevisionSupport",
+        error_cls=RuntimeError,
+    )
     version = record.get("version")
     if version not in {"ref", "sha"}:
         raise RuntimeError(f"Unknown distribution version source: {field}.version")
@@ -120,15 +133,33 @@ def _channel(record: object, field: str) -> DistributionChannel:
     return DistributionChannel(channel_id, source_type, base_url, priority, enabled, health_check, immutable, version)
 
 
+_DISTRIBUTION_CACHE: dict[Path, tuple[int, int, DistributionCatalog]] = {}
+
+
+def clear_distribution_cache() -> None:
+    _DISTRIBUTION_CACHE.clear()
+
+
 def load_distribution(path: Path) -> DistributionCatalog:
+    resolved = path.resolve()
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        stat = resolved.stat()
+    except OSError as exc:
+        raise RuntimeError(f"Distribution catalog is unavailable or invalid: {path}") from exc
+    cached = _DISTRIBUTION_CACHE.get(resolved)
+    if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        return cached[2]
+    try:
+        raw = json.loads(resolved.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Distribution catalog is unavailable or invalid: {path}") from exc
-    if not isinstance(value, dict) or value.get("schemaVersion") != 1:
-        raise RuntimeError(f"Unsupported distribution catalog schema: {path}")
-    if set(value) != {"schemaVersion", "repository", "defaultRef", "bootstrapAlias", "manifestPath", "artifacts", "channels"}:
-        raise RuntimeError(f"Distribution catalog has unknown or incomplete shape: {path}")
+    value = require_versioned_mapping(
+        raw,
+        label=f"Distribution catalog ({path})",
+        schema_version=1,
+        required_keys={"schemaVersion", "repository", "defaultRef", "bootstrapAlias", "manifestPath", "artifacts", "channels"},
+        error_cls=RuntimeError,
+    )
     raw_channels = value.get("channels")
     if not isinstance(raw_channels, list) or not raw_channels:
         raise RuntimeError("Distribution catalog requires channels")
@@ -154,7 +185,7 @@ def load_distribution(path: Path) -> DistributionCatalog:
     roles = [artifact.role for artifact in artifacts]
     if len(roles) != len(set(roles)):
         raise RuntimeError("Distribution artifact roles must be unique")
-    return DistributionCatalog(
+    catalog = DistributionCatalog(
         repository=_string(value.get("repository"), "repository"),
         default_ref=_string(value.get("defaultRef"), "defaultRef"),
         bootstrap_alias=_string(value.get("bootstrapAlias"), "bootstrapAlias"),
@@ -162,15 +193,22 @@ def load_distribution(path: Path) -> DistributionCatalog:
         artifacts=tuple(artifacts),
         channels=channels,
     )
+    _DISTRIBUTION_CACHE[resolved] = (stat.st_mtime_ns, stat.st_size, catalog)
+    return catalog
 
 
-def managed_output_paths(*, include_process_rules: bool = False, catalog: Catalog | None = None) -> tuple[str, ...]:
+def managed_output_paths(
+    *,
+    include_process_rules: bool = False,
+    catalog: Catalog | None = None,
+    distribution: DistributionCatalog | None = None,
+) -> tuple[str, ...]:
     # Lazy import keeps settings -> distribution config loading acyclic.
     from .catalog import load_catalog
     from .settings import AI_DISTRIBUTION_PATH
 
     catalog = catalog or load_catalog()
-    distribution = load_distribution(AI_DISTRIBUTION_PATH)
+    resolved_distribution = distribution or load_distribution(AI_DISTRIBUTION_PATH)
     paths: list[str] = [
         "cfg/Custom_Clash_AI.ini",
         "cfg/yaml/Custom_Clash_AI.yaml",
@@ -180,18 +218,23 @@ def managed_output_paths(*, include_process_rules: bool = False, catalog: Catalo
     paths.extend(f"rule/{rule.file}" for rule in catalog.companion_rulesets)
     if include_process_rules:
         paths.extend(f"rule/{rule.file}" for rule in catalog.process_rulesets)
-    paths.append(distribution.manifest_path)
+    paths.append(resolved_distribution.manifest_path)
     paths.extend(("setup/openclash/install.sh", "shell/lib/distribution.sh", "README.md", "docs/openclash-guard.md"))
     # Preserve semantic declaration order while removing accidental duplicates.
     return tuple(dict.fromkeys(paths))
 
 
-def managed_git_pathspecs(*, include_process_rules: bool = False, catalog: Catalog | None = None) -> tuple[str, ...]:
+def managed_git_pathspecs(
+    *,
+    include_process_rules: bool = False,
+    catalog: Catalog | None = None,
+    distribution: DistributionCatalog | None = None,
+) -> tuple[str, ...]:
     from .catalog import load_catalog
     from .settings import AI_DISTRIBUTION_PATH
 
     catalog = catalog or load_catalog()
-    distribution = load_distribution(AI_DISTRIBUTION_PATH)
+    resolved_distribution = distribution or load_distribution(AI_DISTRIBUTION_PATH)
     specs: list[str] = [
         "cfg/Custom_Clash_AI.ini",
         "cfg/yaml/Custom_Clash_AI.yaml",
@@ -201,31 +244,41 @@ def managed_git_pathspecs(*, include_process_rules: bool = False, catalog: Catal
     specs.extend(f"rule/{rule.file}" for rule in catalog.companion_rulesets)
     if include_process_rules:
         specs.extend(f"rule/{rule.file}" for rule in catalog.process_rulesets)
-    specs.append(distribution.manifest_path)
+    specs.append(resolved_distribution.manifest_path)
     specs.extend(("setup/openclash/install.sh", "shell/lib/distribution.sh", "README.md", "docs/openclash-guard.md"))
     return tuple(dict.fromkeys(specs))
 
 
-def render_distribution_manifest(*, include_process_rules: bool = False) -> str:
+def render_distribution_manifest(
+    *,
+    include_process_rules: bool = False,
+    catalog: Catalog | None = None,
+    distribution: DistributionCatalog | None = None,
+) -> str:
     from .settings import AI_DISTRIBUTION_PATH
 
-    distribution = load_distribution(AI_DISTRIBUTION_PATH)
+    resolved_distribution = distribution or load_distribution(AI_DISTRIBUTION_PATH)
+    enabled_channels = tuple(channel for channel in resolved_distribution.channels if channel.enabled)
     artifacts = []
-    for path in managed_output_paths(include_process_rules=include_process_rules):
+    for path in managed_output_paths(
+        include_process_rules=include_process_rules,
+        catalog=catalog,
+        distribution=resolved_distribution,
+    ):
         artifacts.append(
             {
                 "path": path,
                 "urls": {
-                    channel.id: distribution.url_for(channel.id, path)
-                    for channel in distribution.channels
+                    channel.id: resolved_distribution.url_for(channel.id, path)
+                    for channel in enabled_channels
                 },
             }
         )
     return json.dumps(
         {
             "schemaVersion": 1,
-            "repository": distribution.repository,
-            "ref": distribution.default_ref,
+            "repository": resolved_distribution.repository,
+            "ref": resolved_distribution.default_ref,
             "artifacts": artifacts,
         },
         ensure_ascii=False,
@@ -233,15 +286,22 @@ def render_distribution_manifest(*, include_process_rules: bool = False) -> str:
     ) + "\n"
 
 
-def write_distribution_manifest(*, include_process_rules: bool = False) -> Path:
+def write_distribution_manifest(
+    *,
+    include_process_rules: bool = False,
+    catalog: Catalog | None = None,
+    distribution: DistributionCatalog | None = None,
+) -> Path:
     from .settings import AI_DISTRIBUTION_PATH, ROOT
 
-    distribution = load_distribution(AI_DISTRIBUTION_PATH)
-    path = ROOT / distribution.manifest_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        render_distribution_manifest(include_process_rules=include_process_rules),
-        encoding="utf-8",
-        newline="\n",
+    resolved_distribution = distribution or load_distribution(AI_DISTRIBUTION_PATH)
+    path = ROOT / resolved_distribution.manifest_path
+    atomic_write_text(
+        path,
+        render_distribution_manifest(
+            include_process_rules=include_process_rules,
+            catalog=catalog,
+            distribution=resolved_distribution,
+        ),
     )
     return path

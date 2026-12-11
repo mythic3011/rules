@@ -4,19 +4,20 @@ from pathlib import Path
 
 from .catalog import load_catalog
 from .compiler import compile_adguard_home_plan
+from .io_utils import atomic_write_text
+from .models import Catalog
 from .process_rules import dedupe_process_names, load_process_rule_source
 from .render.adguard import render_adguard_home
 from .render.rule_provider import render_comment_rule_file, render_process_rule_file, render_rule_file
-from .settings import ENABLE_PROCESS_RULES, RULE_DIR
+from .settings import RULE_DIR, process_rules_enabled
 
 
 def write_text(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content.rstrip() + "\n", encoding="utf-8", newline="\n")
+    atomic_write_text(path, content.rstrip() + "\n", mode=0o644)
 
 
-def remove_stale_ai_rule_outputs() -> None:
-    catalog = load_catalog()
+def remove_stale_ai_rule_outputs(catalog: Catalog | None = None) -> None:
+    catalog = catalog or load_catalog()
     active_files = {service.file for service in catalog.services if service.payload}
     for file_name in sorted(catalog.managed_ai_rule_files - active_files):
         path = RULE_DIR / file_name
@@ -24,9 +25,9 @@ def remove_stale_ai_rule_outputs() -> None:
             path.unlink()
 
 
-def write_rule_outputs() -> None:
-    catalog = load_catalog()
-    remove_stale_ai_rule_outputs()
+def write_rule_outputs(catalog: Catalog | None = None) -> None:
+    catalog = catalog or load_catalog()
+    remove_stale_ai_rule_outputs(catalog)
 
     if catalog.adguard_home is not None:
         adguard_plan = compile_adguard_home_plan(catalog)
@@ -59,7 +60,7 @@ def write_rule_outputs() -> None:
             )
         write_text(RULE_DIR / item.file, rendered)
 
-    if ENABLE_PROCESS_RULES:
+    if process_rules_enabled():
         process_rules = dedupe_process_names(load_process_rule_source())
         for spec in catalog.process_rulesets:
             write_text(

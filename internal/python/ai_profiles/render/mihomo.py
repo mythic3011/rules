@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .. import settings as _settings
 from ..catalog import load_catalog
 from ..common import indent, yaml_string, zh_hk
 from ..dns import render_dns_config
@@ -13,13 +14,12 @@ from ..compiler import (
     service_region_groups as compiled_service_region_groups,
 )
 from ..models import Catalog, MihomoProfilePlan, RoutingComment, RoutingRule, RuleProviderPlan
-from ..profile_languages import PROFILE_COMMENT_COPY
+from ..profile_languages import load_profile_languages
 from ..plans.ini_mvp import (
     IniMvpPlan,
     account_protection_group_candidates,
     load_ini_mvp_plan,
 )
-from ..settings import ENABLE_PROCESS_RULES, OPENCLASH_SECRET, TEMPLATE_DIR
 from .template import load_template, render_template
 
 
@@ -48,8 +48,14 @@ def yaml_proxy_list(groups: list[str] | tuple[str, ...], indent_level: int = 4) 
     return [f"{prefix}- {yaml_string(group)}" for group in groups]
 
 
+def _yaml_single_quoted(value: str) -> str:
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return yaml_string(value)
+    return "'" + value.replace("'", "''") + "'"
+
+
 def _group_block(name: str, group_type: str, lines: list[str]) -> str:
-    return "\n".join([f'- name: "{name}"', f"  type: {group_type}", *lines])
+    return "\n".join([f"- name: {yaml_string(name)}", f"  type: {group_type}", *lines])
 
 
 def _render_proxy_groups(
@@ -74,7 +80,7 @@ def _render_proxy_groups(
         raise RuntimeError("Mihomo account-protected group does not match the INI MVP plan")
     protected_candidates = account_protection_group_candidates(account_plan)
     blocks = [
-        _group_block(catalog.group("manual"), "select", ["  proxies:", *yaml_proxy_list(plan.manual_group_proxies), f'  filter: "{catalog.ai_pool_filter}"', "  use:", "    - provider1"]),
+        _group_block(catalog.group("manual"), "select", ["  proxies:", *yaml_proxy_list(plan.manual_group_proxies), f"  filter: {yaml_string(catalog.ai_pool_filter)}", "  use:", "    - provider1"]),
         _group_block(catalog.group("auto"), "select", ["  proxies:", *yaml_proxy_list((catalog.group("reject"), *catalog.all_region_groups))]),
     ]
     for policy_group in plan.policy_groups:
@@ -97,18 +103,36 @@ def _render_proxy_groups(
         if service.auto_group != catalog.group("auto"):
             blocks.append(_group_block(service.auto_group, "select", ["  proxies:", *yaml_proxy_list((catalog.group("reject"), *service.region_groups))]))
     blocks.append(_group_block(catalog.group("reject"), "select", ["  proxies:", "    - REJECT"]))
-    blocks.append(_group_block(catalog.group("fallback"), "select", ["  proxies:", *(f'    - "{proxy}"' for proxy in plan.fallback_group_proxies)]))
+    blocks.append(_group_block(catalog.group("fallback"), "select", ["  proxies:", *yaml_proxy_list(plan.fallback_group_proxies)]))
     for region in plan.primary_regions:
-        blocks.append(_group_block(region.group, "select", [f"  filter: '{region.filter_pattern}'", "  proxies:", "    - REJECT", "  use:", "    - provider1"]))
+        blocks.append(_group_block(region.group, "select", [f"  filter: {_yaml_single_quoted(region.filter_pattern)}", "  proxies:", "    - REJECT", "  use:", "    - provider1"]))
     blocks.append(_group_block(plan.other_region_group, "select", [f"  filter: {yaml_string(catalog.ai_pool_filter)}", f"  exclude-filter: {yaml_string(catalog.known_region_exclude_pattern)}", "  proxies:", "    - REJECT", "  use:", "    - provider1"]))
     blocks.append(_group_block(catalog.group("direct"), "select", ["  proxies:", "    - DIRECT"]))
     return "\n".join(blocks).rstrip()
 
 
-def render_proxy_groups(strict: bool) -> str:
+def render_proxy_groups(
+    strict: bool,
+    *,
+    catalog: Catalog | None = None,
+    include_process_rules: bool | None = None,
+    account_plan: IniMvpPlan | None = None,
+) -> str:
+    resolved_catalog = catalog or load_catalog()
+    resolved_account_plan = account_plan or load_ini_mvp_plan()
+    process_rules = (
+        _settings.process_rules_enabled()
+        if include_process_rules is None
+        else include_process_rules
+    )
     return _render_proxy_groups(
-        compile_mihomo_profile(strict=strict, include_process_rules=ENABLE_PROCESS_RULES),
-        account_plan=load_ini_mvp_plan(),
+        compile_mihomo_profile(
+            strict=strict,
+            include_process_rules=process_rules,
+            catalog=resolved_catalog,
+        ),
+        catalog=resolved_catalog,
+        account_plan=resolved_account_plan,
     )
 
 
@@ -120,7 +144,7 @@ def _render_routing_rule(rule: RoutingRule) -> str:
         if rule.target is not None:
             fields.append(rule.target)
         fields.extend(rule.options)
-    return f'  - "{",".join(fields)}"'
+    return f"  - {yaml_string(','.join(fields))}"
 
 
 def _render_routing_entries(entries: tuple[RoutingComment | RoutingRule, ...]) -> str:
@@ -137,7 +161,7 @@ def render_yaml_rules(strict: bool, include_process_rules: bool) -> str:
 
 
 def _render_provider(provider: RuleProviderPlan) -> str:
-    return "\n".join([f"{provider.name}:", f"  behavior: {provider.behavior}", f"  interval: {provider.interval}", "  type: http", f'  url: "{provider.url}"', f"  format: {provider.format}"])
+    return "\n".join([f"{provider.name}:", f"  behavior: {provider.behavior}", f"  interval: {provider.interval}", "  type: http", f"  url: {yaml_string(provider.url)}", f"  format: {provider.format}"])
 
 
 def _render_rule_provider_plans(providers: tuple[RuleProviderPlan, ...]) -> str:
@@ -150,13 +174,14 @@ def render_rule_providers(include_process_rules: bool, strict: bool) -> str:
     )
 
 def render_secret_lines(language: str | None = None) -> list[str]:
-    if OPENCLASH_SECRET:
-        return [f"secret: {yaml_string(OPENCLASH_SECRET)}"]
-    warning = (
-        "# WARNING: Set OPENCLASH_SECRET before deploying. Do not commit real secrets."
-        if language is None
-        else PROFILE_COMMENT_COPY[language]["yaml"]["comments"]["secretWarning"]
-    )
+    secret = _settings.openclash_secret()
+    if secret:
+        return [f"secret: {yaml_string(secret)}"]
+    if language is None:
+        warning = "# WARNING: Set OPENCLASH_SECRET before deploying. Do not commit real secrets."
+    else:
+        _, comment_copy = load_profile_languages()
+        warning = comment_copy[language]["yaml"]["comments"]["secretWarning"]
     return [
         warning,
         'secret: ""',
@@ -175,11 +200,23 @@ def _profile_policy_notes(strict: bool) -> str:
     return "# 寬鬆版最終 MATCH 會落到 🐟 漏網之魚，並以 ⛔ 拒絕作最後兜底。"
 
 
-def render_yaml(strict: bool, language: str | None = None) -> str:
-    catalog = load_catalog()
-    account_plan = load_ini_mvp_plan()
-    plan = compile_mihomo_profile(strict=strict, include_process_rules=ENABLE_PROCESS_RULES, catalog=catalog)
-    template = load_template(TEMPLATE_DIR / "Custom_Clash_AI.yaml.tpl")
+def render_yaml(
+    strict: bool,
+    language: str | None = None,
+    *,
+    catalog: Catalog | None = None,
+    include_process_rules: bool | None = None,
+    account_plan: IniMvpPlan | None = None,
+) -> str:
+    catalog = catalog or load_catalog()
+    account_plan = account_plan or load_ini_mvp_plan()
+    process_rules = (
+        _settings.process_rules_enabled()
+        if include_process_rules is None
+        else include_process_rules
+    )
+    plan = compile_mihomo_profile(strict=strict, include_process_rules=process_rules, catalog=catalog)
+    template = load_template(_settings.TEMPLATE_DIR / "Custom_Clash_AI.yaml.tpl")
     yaml_header = ""
     if language is None:
         title = zh_hk("YAML 配置文件（AI 专用严格版）" if strict else "YAML 配置文件（AI 专用）")
@@ -204,7 +241,8 @@ def render_yaml(strict: bool, language: str | None = None) -> str:
             },
         }
     else:
-        localized = PROFILE_COMMENT_COPY.get(language)
+        _, comment_copy = load_profile_languages()
+        localized = comment_copy.get(language)
         if localized is None:
             raise ValueError(f"Unsupported profile language: {language}")
         yaml_copy = localized["yaml"]

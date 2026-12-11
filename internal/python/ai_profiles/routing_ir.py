@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from . import settings as _settings
 from .models import (
     IniRule,
     IniRuleCluster,
@@ -7,7 +8,6 @@ from .models import (
     RoutingRule,
     RuleProviderPlan,
 )
-from .settings import BASE_URL
 
 INI_RULESET_INTERVAL = 28800
 
@@ -35,7 +35,7 @@ def project_rule_provider(rule: RoutingRule) -> RuleProviderPlan:
     if rule.provider_url is not None:
         url = rule.provider_url
     elif rule.provider_file is not None:
-        url = f"{BASE_URL}/rule/{rule.provider_file}"
+        url = f"{_settings.base_url()}/rule/{rule.provider_file}"
     else:
         raise RuntimeError("RULE-SET provider projection requires provider URL or file")
     return RuleProviderPlan(
@@ -58,7 +58,7 @@ def project_ini_rule(rule: RoutingRule) -> IniRule:
             url = rule.provider_url
             interval = rule.provider_ini_interval
         elif rule.provider_file is not None:
-            url = f"{BASE_URL}/rule/{rule.provider_file}"
+            url = f"{_settings.base_url()}/rule/{rule.provider_file}"
             interval = INI_RULESET_INTERVAL
         else:
             raise RuntimeError("RULE-SET subconverter projection requires provider URL or file")

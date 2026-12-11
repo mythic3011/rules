@@ -652,12 +652,6 @@ export default {
           "yamlValue": "anthropic",
           "iniKind": "geosite",
           "iniValue": "anthropic"
-        },
-        {
-          "yamlKind": "GEOSITE",
-          "yamlValue": "category-ntp",
-          "iniKind": "geosite",
-          "iniValue": "category-ntp"
         }
       ]
     },
@@ -3612,6 +3606,38 @@ export default {
         "rules": [
           {
             "kind": "remote-classical",
+            "target": "🎯 全球直連",
+            "url": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Claude_Assets_Direct_Classical.yaml",
+            "interval": 28800,
+            "value": null,
+            "options": []
+          },
+          {
+            "kind": "remote-classical",
+            "target": "⛔ 拒絕",
+            "url": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Claude_Telemetry_Classical.yaml",
+            "interval": 28800,
+            "value": null,
+            "options": []
+          },
+          {
+            "kind": "remote-classical",
+            "target": "🎯 全球直連",
+            "url": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/HuggingFace_Download_Direct_Classical.yaml",
+            "interval": 28800,
+            "value": null,
+            "options": []
+          },
+          {
+            "kind": "remote-classical",
+            "target": "🎯 全球直連",
+            "url": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Cursor_Download_Direct_Classical.yaml",
+            "interval": 28800,
+            "value": null,
+            "options": []
+          },
+          {
+            "kind": "remote-classical",
             "target": "🎵 Flow Music",
             "url": "https://raw.githubusercontent.com/mythic3011/rules/0e9631339904f4a989c884781570b5756d82c9a3/rule/Flow_Music_Classical.yaml",
             "interval": 10800,
@@ -3632,14 +3658,6 @@ export default {
             "url": null,
             "interval": null,
             "value": "anthropic",
-            "options": []
-          },
-          {
-            "kind": "geosite",
-            "target": "🔐 Claude Account Guard",
-            "url": null,
-            "interval": null,
-            "value": "category-ntp",
             "options": []
           },
           {
@@ -3955,27 +3973,6 @@ export default {
                 "kind": "remote-classical",
                 "target": "🎯 全球直連",
                 "url": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Gaming_Direct_Classical.yaml",
-                "interval": 28800,
-                "value": null,
-                "options": []
-              }
-            ]
-          },
-          {
-            "source": "companion",
-            "rules": [
-              {
-                "kind": "remote-classical",
-                "target": "🎯 全球直連",
-                "url": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/HuggingFace_Download_Direct_Classical.yaml",
-                "interval": 28800,
-                "value": null,
-                "options": []
-              },
-              {
-                "kind": "remote-classical",
-                "target": "🎯 全球直連",
-                "url": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Cursor_Download_Direct_Classical.yaml",
                 "interval": 28800,
                 "value": null,
                 "options": []
@@ -5017,7 +5014,6 @@ export default {
           "url": "https://cp.cloudflare.com/generate_204"
         },
         "override": {
-          "skip-cert-verify": true,
           "udp": true
         },
         "exclude-filter": "(?i)(剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)"
@@ -5211,7 +5207,7 @@ export default {
           "🌐 其他／未識別節點",
           "⛔ 拒絕"
         ],
-        "filter": "(?i)^(?!.*(?:🇭🇰|香港|Hong Kong|Hong-Kong|\bHKG\b|\bHK\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$",
+        "filter": "(?i)^(?!.*(?:🇭🇰|香港|Hong Kong|Hong-Kong|\\bHKG\\b|\\bHK\\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$",
         "use": [
           "provider1"
         ]
@@ -5596,12 +5592,15 @@ export default {
       "RULE-SET,Privacy_Guard_Classical,⛔ 拒絕",
       "GEOSITE,private,🎯 全球直連",
       "GEOIP,private,🎯 全球直連,no-resolve",
+      "RULE-SET,Claude_Assets_Direct_Classical,🎯 全球直連",
+      "RULE-SET,Claude_Telemetry_Classical,⛔ 拒絕",
+      "RULE-SET,HuggingFace_Download_Direct_Classical,🎯 全球直連",
+      "RULE-SET,Cursor_Download_Direct_Classical,🎯 全球直連",
       "GEOSITE,openai,🤖 ChatGPT",
       "RULE-SET,AI_Copilot_Classical,🧑‍💻 Copilot",
       "GEOSITE,github-copilot,🧑‍💻 Copilot",
       "RULE-SET,AI_Claude_Classical,🔐 Claude Account Guard",
       "GEOSITE,anthropic,🔐 Claude Account Guard",
-      "GEOSITE,category-ntp,🔐 Claude Account Guard",
       "RULE-SET,AI_Gemini_Classical,🤖 Google AI",
       "RULE-SET,AI_NotebookLM_Classical,🤖 Google AI Tools",
       "RULE-SET,AI_Jules_Classical,🤖 Google AI Tools",
@@ -5626,8 +5625,6 @@ export default {
       "RULE-SET,SSH_Direct_Classical,🎯 全球直連",
       "RULE-SET,SSH_Proxy_Classical,🚀 手動選擇",
       "RULE-SET,Gaming_Direct_Classical,🎯 全球直連",
-      "RULE-SET,HuggingFace_Download_Direct_Classical,🎯 全球直連",
-      "RULE-SET,Cursor_Download_Direct_Classical,🎯 全球直連",
       "RULE-SET,Finance_Stripe_Classical,🔐 高風險帳戶",
       "RULE-SET,Finance_PayPal_Classical,🔐 高風險帳戶",
       "RULE-SET,Finance_Wise_Classical,🔐 高風險帳戶",
@@ -5654,7 +5651,40 @@ export default {
           "DST-PORT,3478",
           "DST-PORT,5349",
           "DST-PORT,19302-19309",
-          "DOMAIN-KEYWORD,stun"
+          "AND,((DOMAIN-KEYWORD,stun),(NOT,((AND,((DOMAIN,puudstunnel.polyu.edu.hk),(NETWORK,TCP),(DST-PORT,10443))))))"
+        ]
+      },
+      "Claude_Assets_Direct_Classical": {
+        "type": "inline",
+        "behavior": "classical",
+        "payload": [
+          "DOMAIN,downloads.claude.ai",
+          "DOMAIN,servd-anthropic-website.b-cdn.net",
+          "DOMAIN,anthropic.com.cdn.cloudflare.net",
+          "DOMAIN,anthropic-com.ghost.io"
+        ]
+      },
+      "Claude_Telemetry_Classical": {
+        "type": "inline",
+        "behavior": "classical",
+        "payload": [
+          "DOMAIN,http-intake.logs.us5.datadoghq.com",
+          "DOMAIN,o1158394.ingest.us.sentry.io",
+          "DOMAIN,browser-intake-us5-datadoghq.com"
+        ]
+      },
+      "HuggingFace_Download_Direct_Classical": {
+        "type": "inline",
+        "behavior": "classical",
+        "payload": [
+          "DOMAIN-SUFFIX,hf.co"
+        ]
+      },
+      "Cursor_Download_Direct_Classical": {
+        "type": "inline",
+        "behavior": "classical",
+        "payload": [
+          "DOMAIN-SUFFIX,cursor-cdn.com"
         ]
       },
       "AI_Copilot_Classical": {
@@ -5677,23 +5707,11 @@ export default {
           "DOMAIN-SUFFIX,claudemcpclient.com",
           "DOMAIN-SUFFIX,claudemcpcontent.com",
           "DOMAIN-SUFFIX,claudeusercontent.com",
-          "DOMAIN-SUFFIX,sentry.io",
-          "DOMAIN-SUFFIX,statsigapi.net",
-          "DOMAIN-SUFFIX,intercom.io",
-          "DOMAIN-SUFFIX,intercomcdn.com",
-          "DOMAIN,servd-anthropic-website.b-cdn.net",
-          "DOMAIN,anthropic.com.cdn.cloudflare.net",
           "DOMAIN,anthropic.auth0.com",
-          "DOMAIN,anthropic-com.ghost.io",
-          "DOMAIN,browser-intake-us5-datadoghq.com",
-          "DOMAIN,cdn.usefathom.com",
-          "DOMAIN-KEYWORD,datadog",
-          "DOMAIN-KEYWORD,sentry",
-          "DOMAIN-KEYWORD,sift",
-          "IP-CIDR,160.79.104.0/21",
-          "IP-CIDR,153.61.224.0/22",
-          "IP-CIDR,153.61.208.0/20",
-          "IP-CIDR6,2607:6bc0::/32"
+          "IP-CIDR,160.79.104.0/21,no-resolve",
+          "IP-CIDR,153.61.224.0/22,no-resolve",
+          "IP-CIDR,153.61.208.0/20,no-resolve",
+          "IP-CIDR6,2607:6bc0::/32,no-resolve"
         ]
       },
       "AI_Gemini_Classical": {
@@ -5861,20 +5879,6 @@ export default {
           "DOMAIN-SUFFIX,sandai.net",
           "DOMAIN-SUFFIX,epicgames.com",
           "DOMAIN-SUFFIX,epicgamescdn.com"
-        ]
-      },
-      "HuggingFace_Download_Direct_Classical": {
-        "type": "inline",
-        "behavior": "classical",
-        "payload": [
-          "DOMAIN-SUFFIX,hf.co"
-        ]
-      },
-      "Cursor_Download_Direct_Classical": {
-        "type": "inline",
-        "behavior": "classical",
-        "payload": [
-          "DOMAIN-SUFFIX,cursor-cdn.com"
         ]
       },
       "Finance_Stripe_Classical": {
@@ -6582,7 +6586,6 @@ export default {
               "url": "https://cp.cloudflare.com/generate_204"
             },
             "override": {
-              "skip-cert-verify": true,
               "udp": true
             },
             "exclude-filter": "(?i)(剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)"
@@ -6776,7 +6779,7 @@ export default {
               "🌐 其他／未識別節點",
               "⛔ 拒絕"
             ],
-            "filter": "(?i)^(?!.*(?:🇭🇰|香港|Hong Kong|Hong-Kong|\bHKG\b|\bHK\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$",
+            "filter": "(?i)^(?!.*(?:🇭🇰|香港|Hong Kong|Hong-Kong|\\bHKG\\b|\\bHK\\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$",
             "use": [
               "provider1"
             ]
@@ -7161,12 +7164,15 @@ export default {
           "RULE-SET,Privacy_Guard_Classical,⛔ 拒絕",
           "GEOSITE,private,🎯 全球直連",
           "GEOIP,private,🎯 全球直連,no-resolve",
+          "RULE-SET,Claude_Assets_Direct_Classical,🎯 全球直連",
+          "RULE-SET,Claude_Telemetry_Classical,⛔ 拒絕",
+          "RULE-SET,HuggingFace_Download_Direct_Classical,🎯 全球直連",
+          "RULE-SET,Cursor_Download_Direct_Classical,🎯 全球直連",
           "GEOSITE,openai,🤖 ChatGPT",
           "RULE-SET,AI_Copilot_Classical,🧑‍💻 Copilot",
           "GEOSITE,github-copilot,🧑‍💻 Copilot",
           "RULE-SET,AI_Claude_Classical,🔐 Claude Account Guard",
           "GEOSITE,anthropic,🔐 Claude Account Guard",
-          "GEOSITE,category-ntp,🔐 Claude Account Guard",
           "RULE-SET,AI_Gemini_Classical,🤖 Google AI",
           "RULE-SET,AI_NotebookLM_Classical,🤖 Google AI Tools",
           "RULE-SET,AI_Jules_Classical,🤖 Google AI Tools",
@@ -7191,8 +7197,6 @@ export default {
           "RULE-SET,SSH_Direct_Classical,🎯 全球直連",
           "RULE-SET,SSH_Proxy_Classical,🚀 手動選擇",
           "RULE-SET,Gaming_Direct_Classical,🎯 全球直連",
-          "RULE-SET,HuggingFace_Download_Direct_Classical,🎯 全球直連",
-          "RULE-SET,Cursor_Download_Direct_Classical,🎯 全球直連",
           "RULE-SET,Finance_Stripe_Classical,🔐 高風險帳戶",
           "RULE-SET,Finance_PayPal_Classical,🔐 高風險帳戶",
           "RULE-SET,Finance_Wise_Classical,🔐 高風險帳戶",
@@ -7219,7 +7223,40 @@ export default {
               "DST-PORT,3478",
               "DST-PORT,5349",
               "DST-PORT,19302-19309",
-              "DOMAIN-KEYWORD,stun"
+              "AND,((DOMAIN-KEYWORD,stun),(NOT,((AND,((DOMAIN,puudstunnel.polyu.edu.hk),(NETWORK,TCP),(DST-PORT,10443))))))"
+            ]
+          },
+          "Claude_Assets_Direct_Classical": {
+            "type": "inline",
+            "behavior": "classical",
+            "payload": [
+              "DOMAIN,downloads.claude.ai",
+              "DOMAIN,servd-anthropic-website.b-cdn.net",
+              "DOMAIN,anthropic.com.cdn.cloudflare.net",
+              "DOMAIN,anthropic-com.ghost.io"
+            ]
+          },
+          "Claude_Telemetry_Classical": {
+            "type": "inline",
+            "behavior": "classical",
+            "payload": [
+              "DOMAIN,http-intake.logs.us5.datadoghq.com",
+              "DOMAIN,o1158394.ingest.us.sentry.io",
+              "DOMAIN,browser-intake-us5-datadoghq.com"
+            ]
+          },
+          "HuggingFace_Download_Direct_Classical": {
+            "type": "inline",
+            "behavior": "classical",
+            "payload": [
+              "DOMAIN-SUFFIX,hf.co"
+            ]
+          },
+          "Cursor_Download_Direct_Classical": {
+            "type": "inline",
+            "behavior": "classical",
+            "payload": [
+              "DOMAIN-SUFFIX,cursor-cdn.com"
             ]
           },
           "AI_Copilot_Classical": {
@@ -7242,23 +7279,11 @@ export default {
               "DOMAIN-SUFFIX,claudemcpclient.com",
               "DOMAIN-SUFFIX,claudemcpcontent.com",
               "DOMAIN-SUFFIX,claudeusercontent.com",
-              "DOMAIN-SUFFIX,sentry.io",
-              "DOMAIN-SUFFIX,statsigapi.net",
-              "DOMAIN-SUFFIX,intercom.io",
-              "DOMAIN-SUFFIX,intercomcdn.com",
-              "DOMAIN,servd-anthropic-website.b-cdn.net",
-              "DOMAIN,anthropic.com.cdn.cloudflare.net",
               "DOMAIN,anthropic.auth0.com",
-              "DOMAIN,anthropic-com.ghost.io",
-              "DOMAIN,browser-intake-us5-datadoghq.com",
-              "DOMAIN,cdn.usefathom.com",
-              "DOMAIN-KEYWORD,datadog",
-              "DOMAIN-KEYWORD,sentry",
-              "DOMAIN-KEYWORD,sift",
-              "IP-CIDR,160.79.104.0/21",
-              "IP-CIDR,153.61.224.0/22",
-              "IP-CIDR,153.61.208.0/20",
-              "IP-CIDR6,2607:6bc0::/32"
+              "IP-CIDR,160.79.104.0/21,no-resolve",
+              "IP-CIDR,153.61.224.0/22,no-resolve",
+              "IP-CIDR,153.61.208.0/20,no-resolve",
+              "IP-CIDR6,2607:6bc0::/32,no-resolve"
             ]
           },
           "AI_Gemini_Classical": {
@@ -7426,20 +7451,6 @@ export default {
               "DOMAIN-SUFFIX,sandai.net",
               "DOMAIN-SUFFIX,epicgames.com",
               "DOMAIN-SUFFIX,epicgamescdn.com"
-            ]
-          },
-          "HuggingFace_Download_Direct_Classical": {
-            "type": "inline",
-            "behavior": "classical",
-            "payload": [
-              "DOMAIN-SUFFIX,hf.co"
-            ]
-          },
-          "Cursor_Download_Direct_Classical": {
-            "type": "inline",
-            "behavior": "classical",
-            "payload": [
-              "DOMAIN-SUFFIX,cursor-cdn.com"
             ]
           },
           "Finance_Stripe_Classical": {
@@ -8145,7 +8156,6 @@ export default {
               "url": "https://cp.cloudflare.com/generate_204"
             },
             "override": {
-              "skip-cert-verify": true,
               "udp": true
             },
             "exclude-filter": "(?i)(剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)"
@@ -8338,7 +8348,7 @@ export default {
               "🌐 其他／未識別節點",
               "⛔ 拒絕"
             ],
-            "filter": "(?i)^(?!.*(?:🇭🇰|香港|Hong Kong|Hong-Kong|\bHKG\b|\bHK\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$",
+            "filter": "(?i)^(?!.*(?:🇭🇰|香港|Hong Kong|Hong-Kong|\\bHKG\\b|\\bHK\\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$",
             "use": [
               "provider1"
             ]
@@ -8685,7 +8695,6 @@ export default {
           "GEOSITE,github-copilot,🧑‍💻 Copilot",
           "RULE-SET,AI_Claude_Classical,🔐 Claude Account Guard",
           "GEOSITE,anthropic,🔐 Claude Account Guard",
-          "GEOSITE,category-ntp,🔐 Claude Account Guard",
           "RULE-SET,AI_Gemini_Classical,🤖 Google AI",
           "RULE-SET,AI_NotebookLM_Classical,🤖 Google AI Tools",
           "RULE-SET,AI_Jules_Classical,🤖 Google AI Tools",
@@ -8720,7 +8729,7 @@ export default {
               "DST-PORT,3478",
               "DST-PORT,5349",
               "DST-PORT,19302-19309",
-              "DOMAIN-KEYWORD,stun"
+              "AND,((DOMAIN-KEYWORD,stun),(NOT,((AND,((DOMAIN,puudstunnel.polyu.edu.hk),(NETWORK,TCP),(DST-PORT,10443))))))"
             ]
           },
           "AI_Copilot_Classical": {
@@ -8743,23 +8752,11 @@ export default {
               "DOMAIN-SUFFIX,claudemcpclient.com",
               "DOMAIN-SUFFIX,claudemcpcontent.com",
               "DOMAIN-SUFFIX,claudeusercontent.com",
-              "DOMAIN-SUFFIX,sentry.io",
-              "DOMAIN-SUFFIX,statsigapi.net",
-              "DOMAIN-SUFFIX,intercom.io",
-              "DOMAIN-SUFFIX,intercomcdn.com",
-              "DOMAIN,servd-anthropic-website.b-cdn.net",
-              "DOMAIN,anthropic.com.cdn.cloudflare.net",
               "DOMAIN,anthropic.auth0.com",
-              "DOMAIN,anthropic-com.ghost.io",
-              "DOMAIN,browser-intake-us5-datadoghq.com",
-              "DOMAIN,cdn.usefathom.com",
-              "DOMAIN-KEYWORD,datadog",
-              "DOMAIN-KEYWORD,sentry",
-              "DOMAIN-KEYWORD,sift",
-              "IP-CIDR,160.79.104.0/21",
-              "IP-CIDR,153.61.224.0/22",
-              "IP-CIDR,153.61.208.0/20",
-              "IP-CIDR6,2607:6bc0::/32"
+              "IP-CIDR,160.79.104.0/21,no-resolve",
+              "IP-CIDR,153.61.224.0/22,no-resolve",
+              "IP-CIDR,153.61.208.0/20,no-resolve",
+              "IP-CIDR6,2607:6bc0::/32,no-resolve"
             ]
           },
           "AI_Gemini_Classical": {
@@ -8919,7 +8916,6 @@ export default {
               "url": "https://cp.cloudflare.com/generate_204"
             },
             "override": {
-              "skip-cert-verify": true,
               "udp": true
             }
           }
@@ -9751,7 +9747,7 @@ export default {
               "DST-PORT,3478",
               "DST-PORT,5349",
               "DST-PORT,19302-19309",
-              "DOMAIN-KEYWORD,stun"
+              "AND,((DOMAIN-KEYWORD,stun),(NOT,((AND,((DOMAIN,puudstunnel.polyu.edu.hk),(NETWORK,TCP),(DST-PORT,10443))))))"
             ]
           }
         }
@@ -9759,7 +9755,7 @@ export default {
     }
   },
   "iniTemplates": {
-    "ai-balanced": ";Custom_OpenClash_Rules\n;AI 專用訂閱轉換模板（YAML / INI 行为显式分离）\n;作者：https://github.com/mythic3011/rules\n;項目地址：https://github.com/mythic3011/rules\n;基於 Custom_Clash_AI.yaml 的寬鬆版路由策略，但維持 subconverter [custom] 方言。\n;YAML 使用 rule-providers；INI 只使用 ruleset= / custom_proxy_group=，不包含 YAML rule-providers 語法。\n;Provider-level exclude-filter only applies to YAML output. INI relies on group regex filtering and explicit comments.\n;Cloudflare generate_204 checks proxy reachability only. It does not validate SSH-to-VPS path quality.\n;GENERATED by internal/python/generate_ai_profiles.py. Do not edit manually.\n\n[custom]\n\n;設定規則標誌位\n;以下規則按由上而下順序遍歷，優先命中上位規則，規則重複無影響\n\nruleset=⛔ 拒絕,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Privacy_Guard_Classical.yaml,28800\nruleset=🎯 全球直連,[]GEOSITE,private\nruleset=🎯 全球直連,[]GEOIP,private,no-resolve\n\nruleset=🎵 Flow Music,clash-classic:https://raw.githubusercontent.com/mythic3011/rules/0e9631339904f4a989c884781570b5756d82c9a3/rule/Flow_Music_Classical.yaml,10800\nruleset=🔐 Claude Account Guard,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Claude_Classical.yaml,28800\nruleset=🔐 Claude Account Guard,[]GEOSITE,anthropic\nruleset=🔐 Claude Account Guard,[]GEOSITE,category-ntp\nruleset=🔐 Claude Account Guard,clash-classic:https://raw.githubusercontent.com/VPSDance/ai-proxy-rules/d07cac190c33e7914ba7adaf7e7c14298fba7024/rules/clash/anthropic.yaml,10800\n\nruleset=🤖 ChatGPT,[]GEOSITE,openai\n\nruleset=🧑‍💻 Copilot,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Copilot_Classical.yaml,28800\nruleset=🧑‍💻 Copilot,[]GEOSITE,github-copilot\n\nruleset=🤖 Google AI,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Gemini_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_NotebookLM_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Jules_Classical.yaml,28800\nruleset=🤖 Perplexity,[]GEOSITE,perplexity\nruleset=🤖 Grok,[]GEOSITE,xai\nruleset=🤖 Poe,[]GEOSITE,poe\nruleset=🤖 OpenRouter,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_OpenRouter_Classical.yaml,28800\nruleset=🤖 Cursor,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Cursor_Classical.yaml,28800\nruleset=🤗 Hugging Face,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_HuggingFace_Classical.yaml,28800\nruleset=🤖 Mirasim,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Mirasim_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Antigravity_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_GoogleLabs_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Stitch_Classical.yaml,28800\nruleset=🤖 Google AI,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_AndroidStudioAI_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_GeminiCloud_Classical.yaml,28800\nruleset=🤖 Google AI,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_VertexAI_Classical.yaml,28800\n\nruleset=🎵 Flow Music,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Flow_Music_Classical.yaml,28800\n\nruleset=🤖 OpenCode,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_OpenCode_Classical.yaml,28800\n\nruleset=🌊 Windsurf,clash-classic:https://raw.githubusercontent.com/VPSDance/ai-proxy-rules/d07cac190c33e7914ba7adaf7e7c14298fba7024/rules/clash/windsurf.yaml,10800\nruleset=🤗 Hugging Face,clash-classic:https://raw.githubusercontent.com/VPSDance/ai-proxy-rules/d07cac190c33e7914ba7adaf7e7c14298fba7024/rules/clash/huggingface.yaml,10800\n\nruleset=🤖 AI Other,clash-classic:https://raw.githubusercontent.com/VPSDance/ai-proxy-rules/d07cac190c33e7914ba7adaf7e7c14298fba7024/rules/clash/all.yaml,10800\nruleset=🤖 AI Other,[]GEOSITE,google-deepmind\nruleset=🤖 AI Other,[]GEOSITE,category-ai-!cn\n\nruleset=🎯 全球直連,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/SSH_Direct_Classical.yaml,28800\nruleset=🚀 手動選擇,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/SSH_Proxy_Classical.yaml,28800\n\nruleset=🎯 全球直連,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Gaming_Direct_Classical.yaml,28800\n\nruleset=🎯 全球直連,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/HuggingFace_Download_Direct_Classical.yaml,28800\nruleset=🎯 全球直連,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Cursor_Download_Direct_Classical.yaml,28800\n\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_Stripe_Classical.yaml,28800\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_PayPal_Classical.yaml,28800\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_Wise_Classical.yaml,28800\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_Revolut_Classical.yaml,28800\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_IBKR_Classical.yaml,28800\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_Alpaca_Classical.yaml,28800\n\nruleset=🎯 全球直連,clash-domain:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Custom_Direct_Domain.yaml,28800\nruleset=🎯 全球直連,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Custom_Direct_Classical_IP.yaml,28800\n\nruleset=🚀 手動選擇,clash-domain:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Custom_Proxy_Domain.yaml,28800\nruleset=🚀 手動選擇,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Custom_Proxy_Classical_IP.yaml,28800\n\nruleset=🎯 全球直連,[]GEOIP,HK,no-resolve\nruleset=🎯 全球直連,[]GEOIP,CN,no-resolve\n\nruleset=🐟 漏網之魚,[]FINAL\n\n\n;==========================================================\n; Level 0 — Foundation groups\n; Define these before anything references them\n;==========================================================\n\ncustom_proxy_group=🎯 全球直連`select`[]DIRECT\ncustom_proxy_group=⛔ 拒絕`select`[]REJECT\n\n\n;==========================================================\n; Level 1 — Regional node selectors\n;==========================================================\n\ncustom_proxy_group=🇹🇼 台灣節點`select`[]⛔ 拒絕`(?i)(?:🇹🇼|台灣|臺灣|台湾|台北|臺北|新北|台中|臺中|高雄|彰化|\\bTW(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Taiwan|TWN|TPE|ROC)\n\ncustom_proxy_group=🇰🇷 韓國節點`select`[]⛔ 拒絕`(?i)(?:🇰🇷|韓國|韩国|首爾|首尔|春川|\\bKR(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Korea|KOR|Chuncheon|ICN)\n\ncustom_proxy_group=🌐 其他／未識別節點`select`[]⛔ 拒絕`(?i)^(?!.*(?:剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明|🇭🇰|香港|Hong Kong|Hong-Kong|\\bHKG\\b|\\bHK\\b|(?:🇺🇸|美國|美国|波特蘭|波特兰|達拉斯|达拉斯|俄勒岡|俄勒冈|鳳凰城|凤凰城|費利蒙|费利蒙|硅谷|拉斯維加斯|拉斯维加斯|洛杉磯|洛杉矶|聖何塞|圣何塞|聖克拉拉|圣克拉拉|西雅圖|西雅图|芝加哥|紐約|纽约|亞特蘭大|亚特兰大|邁阿密|迈阿密|華盛頓|华盛顿|\\bUS(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|United States|UnitedStates|USA|America|JFK|EWR|IAD|ATL|ORD|MIA|NYC|LAX|SFO|SEA|DFW|SJC)|(?:🇯🇵|日本|東京|东京|大阪|關西|关西|埼玉|川日|泉日|滬日|沪日|深日|\\bJP(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Japan|JPN|NRT|HND|KIX|TYO|OSA|Kansai)|(?:🇸🇬|新加坡|獅城|狮城|\\bSG(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Singapore|SIN)|(?:🇹🇼|台灣|臺灣|台湾|台北|臺北|新北|台中|臺中|高雄|彰化|\\bTW(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Taiwan|TWN|TPE|ROC)|(?:🇰🇷|韓國|韩国|首爾|首尔|春川|\\bKR(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Korea|KOR|Chuncheon|ICN))).*$\n\n\n;==========================================================\n; Level 1 — Stable manual region groups\n;==========================================================\n\ncustom_proxy_group=🇯🇵 JP Stable`select`[]⛔ 拒絕`(?i)🇯🇵|日本|東京|东京|大阪|關西|关西|埼玉|川日|泉日|滬日|沪日|深日|\\bJP(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Japan|JPN|NRT|HND|KIX|TYO|OSA|Kansai\n\ncustom_proxy_group=🇸🇬 SG Stable`select`[]⛔ 拒絕`(?i)🇸🇬|新加坡|獅城|狮城|\\bSG(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Singapore|SIN\n\ncustom_proxy_group=🇺🇸 US Stable`select`[]⛔ 拒絕`(?i)🇺🇸|美國|美国|波特蘭|波特兰|達拉斯|达拉斯|俄勒岡|俄勒冈|鳳凰城|凤凰城|費利蒙|费利蒙|硅谷|拉斯維加斯|拉斯维加斯|洛杉磯|洛杉矶|聖何塞|圣何塞|聖克拉拉|圣克拉拉|西雅圖|西雅图|芝加哥|紐約|纽约|亞特蘭大|亚特兰大|邁阿密|迈阿密|華盛頓|华盛顿|\\bUS(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|United States|UnitedStates|\\bUSA\\b|America|JFK|EWR|IAD|ATL|ORD|MIA|NYC|LAX|SFO|SEA|DFW|SJC\n\n\n;==========================================================\n; Level 2 — Shared routing selectors\n;==========================================================\n\ncustom_proxy_group=📌 固定節點`select`[]⛔ 拒絕`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點\n\ncustom_proxy_group=🚀 手動選擇`select`[]📌 固定節點`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕`(?i)^(?!.*(?:🇭🇰|香港|Hong Kong|Hong-Kong|\\bHKG\\b|\\bHK\\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$\n\ncustom_proxy_group=💳 穩定會話`select`[]DIRECT`[]REJECT`(?i)^(?!.*(?:剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$\n\ncustom_proxy_group=🔐 高風險帳戶`select`[]REJECT`[]💳 穩定會話\n\n\n;==========================================================\n; Level 3 — AI service selectors\n; One service = one visible group\n;==========================================================\n\ncustom_proxy_group=🤖 ChatGPT`select`[]🇺🇸 US Stable`[]🇸🇬 SG Stable`[]🇯🇵 JP Stable`[]⛔ 拒絕\n\ncustom_proxy_group=🧑‍💻 Copilot`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Google AI`select`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Google AI Tools`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Perplexity`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Grok`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Poe`select`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 OpenRouter`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Cursor`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Mirasim`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 OpenCode`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\n\n;==========================================================\n; Account-protected service\n;==========================================================\n\ncustom_proxy_group=🔐 Claude Account Guard`select`[]⛔ 拒絕`[]🇺🇸 US Stable`[]🇸🇬 SG Stable`[]🇯🇵 JP Stable\n\n\n;==========================================================\n; Stable-session / explicitly separated AI services\n;==========================================================\n\ncustom_proxy_group=🎵 Flow Music`select`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇺🇸 US Stable`[]⛔ 拒絕\n\ncustom_proxy_group=🌊 Windsurf`select`[]🇺🇸 US Stable`[]🇸🇬 SG Stable`[]🇯🇵 JP Stable`[]⛔ 拒絕\n\ncustom_proxy_group=🤗 Hugging Face`select`[]🇺🇸 US Stable`[]🇸🇬 SG Stable`[]🇯🇵 JP Stable`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 AI Other`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇸🇬 SG Stable`[]🇯🇵 JP Stable`[]⛔ 拒絕\n\n\n;==========================================================\n; Level 4 — Final catch-all selector\n;==========================================================\n\ncustom_proxy_group=🐟 漏網之魚`select`[]🎯 全球直連`[]🚀 手動選擇`[]📌 固定節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\n\n;下方参数请勿修改\nenable_rule_generator=true\noverwrite_original_rules=true\n",
+    "ai-balanced": ";Custom_OpenClash_Rules\n;AI 專用訂閱轉換模板（YAML / INI 行为显式分离）\n;作者：https://github.com/mythic3011/rules\n;項目地址：https://github.com/mythic3011/rules\n;基於 Custom_Clash_AI.yaml 的寬鬆版路由策略，但維持 subconverter [custom] 方言。\n;YAML 使用 rule-providers；INI 只使用 ruleset= / custom_proxy_group=，不包含 YAML rule-providers 語法。\n;Provider-level exclude-filter only applies to YAML output. INI relies on group regex filtering and explicit comments.\n;Cloudflare generate_204 checks proxy reachability only. It does not validate SSH-to-VPS path quality.\n;GENERATED by internal/python/generate_ai_profiles.py. Do not edit manually.\n\n[custom]\n\n;設定規則標誌位\n;以下規則按由上而下順序遍歷，優先命中上位規則，規則重複無影響\n\nruleset=⛔ 拒絕,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Privacy_Guard_Classical.yaml,28800\nruleset=🎯 全球直連,[]GEOSITE,private\nruleset=🎯 全球直連,[]GEOIP,private,no-resolve\n\nruleset=🎯 全球直連,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Claude_Assets_Direct_Classical.yaml,28800\nruleset=⛔ 拒絕,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Claude_Telemetry_Classical.yaml,28800\nruleset=🎯 全球直連,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/HuggingFace_Download_Direct_Classical.yaml,28800\nruleset=🎯 全球直連,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Cursor_Download_Direct_Classical.yaml,28800\nruleset=🎵 Flow Music,clash-classic:https://raw.githubusercontent.com/mythic3011/rules/0e9631339904f4a989c884781570b5756d82c9a3/rule/Flow_Music_Classical.yaml,10800\nruleset=🔐 Claude Account Guard,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Claude_Classical.yaml,28800\nruleset=🔐 Claude Account Guard,[]GEOSITE,anthropic\nruleset=🔐 Claude Account Guard,clash-classic:https://raw.githubusercontent.com/VPSDance/ai-proxy-rules/d07cac190c33e7914ba7adaf7e7c14298fba7024/rules/clash/anthropic.yaml,10800\n\nruleset=🤖 ChatGPT,[]GEOSITE,openai\n\nruleset=🧑‍💻 Copilot,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Copilot_Classical.yaml,28800\nruleset=🧑‍💻 Copilot,[]GEOSITE,github-copilot\n\nruleset=🤖 Google AI,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Gemini_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_NotebookLM_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Jules_Classical.yaml,28800\nruleset=🤖 Perplexity,[]GEOSITE,perplexity\nruleset=🤖 Grok,[]GEOSITE,xai\nruleset=🤖 Poe,[]GEOSITE,poe\nruleset=🤖 OpenRouter,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_OpenRouter_Classical.yaml,28800\nruleset=🤖 Cursor,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Cursor_Classical.yaml,28800\nruleset=🤗 Hugging Face,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_HuggingFace_Classical.yaml,28800\nruleset=🤖 Mirasim,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Mirasim_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Antigravity_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_GoogleLabs_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_Stitch_Classical.yaml,28800\nruleset=🤖 Google AI,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_AndroidStudioAI_Classical.yaml,28800\nruleset=🤖 Google AI Tools,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_GeminiCloud_Classical.yaml,28800\nruleset=🤖 Google AI,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_VertexAI_Classical.yaml,28800\n\nruleset=🎵 Flow Music,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Flow_Music_Classical.yaml,28800\n\nruleset=🤖 OpenCode,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/AI_OpenCode_Classical.yaml,28800\n\nruleset=🌊 Windsurf,clash-classic:https://raw.githubusercontent.com/VPSDance/ai-proxy-rules/d07cac190c33e7914ba7adaf7e7c14298fba7024/rules/clash/windsurf.yaml,10800\nruleset=🤗 Hugging Face,clash-classic:https://raw.githubusercontent.com/VPSDance/ai-proxy-rules/d07cac190c33e7914ba7adaf7e7c14298fba7024/rules/clash/huggingface.yaml,10800\n\nruleset=🤖 AI Other,clash-classic:https://raw.githubusercontent.com/VPSDance/ai-proxy-rules/d07cac190c33e7914ba7adaf7e7c14298fba7024/rules/clash/all.yaml,10800\nruleset=🤖 AI Other,[]GEOSITE,google-deepmind\nruleset=🤖 AI Other,[]GEOSITE,category-ai-!cn\n\nruleset=🎯 全球直連,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/SSH_Direct_Classical.yaml,28800\nruleset=🚀 手動選擇,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/SSH_Proxy_Classical.yaml,28800\n\nruleset=🎯 全球直連,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Gaming_Direct_Classical.yaml,28800\n\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_Stripe_Classical.yaml,28800\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_PayPal_Classical.yaml,28800\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_Wise_Classical.yaml,28800\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_Revolut_Classical.yaml,28800\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_IBKR_Classical.yaml,28800\nruleset=🔐 高風險帳戶,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Finance_Alpaca_Classical.yaml,28800\n\nruleset=🎯 全球直連,clash-domain:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Custom_Direct_Domain.yaml,28800\nruleset=🎯 全球直連,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Custom_Direct_Classical_IP.yaml,28800\n\nruleset=🚀 手動選擇,clash-domain:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Custom_Proxy_Domain.yaml,28800\nruleset=🚀 手動選擇,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Custom_Proxy_Classical_IP.yaml,28800\n\nruleset=🎯 全球直連,[]GEOIP,HK,no-resolve\nruleset=🎯 全球直連,[]GEOIP,CN,no-resolve\n\nruleset=🐟 漏網之魚,[]FINAL\n\n\n;==========================================================\n; Level 0 — Foundation groups\n; Define these before anything references them\n;==========================================================\n\ncustom_proxy_group=🎯 全球直連`select`[]DIRECT\ncustom_proxy_group=⛔ 拒絕`select`[]REJECT\n\n\n;==========================================================\n; Level 1 — Regional node selectors\n;==========================================================\n\ncustom_proxy_group=🇹🇼 台灣節點`select`[]⛔ 拒絕`(?i)(?:🇹🇼|台灣|臺灣|台湾|台北|臺北|新北|台中|臺中|高雄|彰化|\\bTW(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Taiwan|TWN|TPE|ROC)\n\ncustom_proxy_group=🇰🇷 韓國節點`select`[]⛔ 拒絕`(?i)(?:🇰🇷|韓國|韩国|首爾|首尔|春川|\\bKR(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Korea|KOR|Chuncheon|ICN)\n\ncustom_proxy_group=🌐 其他／未識別節點`select`[]⛔ 拒絕`(?i)^(?!.*(?:剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明|🇭🇰|香港|Hong Kong|Hong-Kong|\\bHKG\\b|\\bHK\\b|(?:🇺🇸|美國|美国|波特蘭|波特兰|達拉斯|达拉斯|俄勒岡|俄勒冈|鳳凰城|凤凰城|費利蒙|费利蒙|硅谷|拉斯維加斯|拉斯维加斯|洛杉磯|洛杉矶|聖何塞|圣何塞|聖克拉拉|圣克拉拉|西雅圖|西雅图|芝加哥|紐約|纽约|亞特蘭大|亚特兰大|邁阿密|迈阿密|華盛頓|华盛顿|\\bUS(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|United States|UnitedStates|USA|America|JFK|EWR|IAD|ATL|ORD|MIA|NYC|LAX|SFO|SEA|DFW|SJC)|(?:🇯🇵|日本|東京|东京|大阪|關西|关西|埼玉|川日|泉日|滬日|沪日|深日|\\bJP(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Japan|JPN|NRT|HND|KIX|TYO|OSA|Kansai)|(?:🇸🇬|新加坡|獅城|狮城|\\bSG(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Singapore|SIN)|(?:🇹🇼|台灣|臺灣|台湾|台北|臺北|新北|台中|臺中|高雄|彰化|\\bTW(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Taiwan|TWN|TPE|ROC)|(?:🇰🇷|韓國|韩国|首爾|首尔|春川|\\bKR(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Korea|KOR|Chuncheon|ICN))).*$\n\n\n;==========================================================\n; Level 1 — Stable manual region groups\n;==========================================================\n\ncustom_proxy_group=🇯🇵 JP Stable`select`[]⛔ 拒絕`(?i)🇯🇵|日本|東京|东京|大阪|關西|关西|埼玉|川日|泉日|滬日|沪日|深日|\\bJP(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Japan|JPN|NRT|HND|KIX|TYO|OSA|Kansai\n\ncustom_proxy_group=🇸🇬 SG Stable`select`[]⛔ 拒絕`(?i)🇸🇬|新加坡|獅城|狮城|\\bSG(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Singapore|SIN\n\ncustom_proxy_group=🇺🇸 US Stable`select`[]⛔ 拒絕`(?i)🇺🇸|美國|美国|波特蘭|波特兰|達拉斯|达拉斯|俄勒岡|俄勒冈|鳳凰城|凤凰城|費利蒙|费利蒙|硅谷|拉斯維加斯|拉斯维加斯|洛杉磯|洛杉矶|聖何塞|圣何塞|聖克拉拉|圣克拉拉|西雅圖|西雅图|芝加哥|紐約|纽约|亞特蘭大|亚特兰大|邁阿密|迈阿密|華盛頓|华盛顿|\\bUS(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|United States|UnitedStates|\\bUSA\\b|America|JFK|EWR|IAD|ATL|ORD|MIA|NYC|LAX|SFO|SEA|DFW|SJC\n\n\n;==========================================================\n; Level 2 — Shared routing selectors\n;==========================================================\n\ncustom_proxy_group=📌 固定節點`select`[]⛔ 拒絕`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點\n\ncustom_proxy_group=🚀 手動選擇`select`[]📌 固定節點`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕`(?i)^(?!.*(?:🇭🇰|香港|Hong Kong|Hong-Kong|\\bHKG\\b|\\bHK\\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$\n\ncustom_proxy_group=💳 穩定會話`select`[]DIRECT`[]REJECT`(?i)^(?!.*(?:剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$\n\ncustom_proxy_group=🔐 高風險帳戶`select`[]REJECT`[]💳 穩定會話\n\n\n;==========================================================\n; Level 3 — AI service selectors\n; One service = one visible group\n;==========================================================\n\ncustom_proxy_group=🤖 ChatGPT`select`[]🇺🇸 US Stable`[]🇸🇬 SG Stable`[]🇯🇵 JP Stable`[]⛔ 拒絕\n\ncustom_proxy_group=🧑‍💻 Copilot`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Google AI`select`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Google AI Tools`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Perplexity`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Grok`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Poe`select`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 OpenRouter`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Cursor`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 Mirasim`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 OpenCode`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇹🇼 台灣節點`[]🇰🇷 韓國節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\n\n;==========================================================\n; Account-protected service\n;==========================================================\n\ncustom_proxy_group=🔐 Claude Account Guard`select`[]⛔ 拒絕`[]🇺🇸 US Stable`[]🇸🇬 SG Stable`[]🇯🇵 JP Stable\n\n\n;==========================================================\n; Stable-session / explicitly separated AI services\n;==========================================================\n\ncustom_proxy_group=🎵 Flow Music`select`[]🇯🇵 JP Stable`[]🇸🇬 SG Stable`[]🇺🇸 US Stable`[]⛔ 拒絕\n\ncustom_proxy_group=🌊 Windsurf`select`[]🇺🇸 US Stable`[]🇸🇬 SG Stable`[]🇯🇵 JP Stable`[]⛔ 拒絕\n\ncustom_proxy_group=🤗 Hugging Face`select`[]🇺🇸 US Stable`[]🇸🇬 SG Stable`[]🇯🇵 JP Stable`[]⛔ 拒絕\n\ncustom_proxy_group=🤖 AI Other`select`[]🎯 全球直連`[]🇺🇸 US Stable`[]🇸🇬 SG Stable`[]🇯🇵 JP Stable`[]⛔ 拒絕\n\n\n;==========================================================\n; Level 4 — Final catch-all selector\n;==========================================================\n\ncustom_proxy_group=🐟 漏網之魚`select`[]🎯 全球直連`[]🚀 手動選擇`[]📌 固定節點`[]🌐 其他／未識別節點`[]⛔ 拒絕\n\n\n;下方参数请勿修改\nenable_rule_generator=true\noverwrite_original_rules=true\n",
     "standard": ";Custom_OpenClash_Rules\n;全分组防 DNS 泄漏订阅转换模板\n;作者：https://github.com/Aethersailor\n;项目地址：https://github.com/Aethersailor/Custom_OpenClash_Rules\n;基于 ACL4SSR 模板魔改而来，感谢原作者！\n;<建议>搭配本项目配套设置，实现最佳化的 OpenClash 使用效果！\n;设置方案：https://github.com/Aethersailor/Custom_OpenClash_Rules/wiki/OpenClash-%E8%AE%BE%E7%BD%AE%E6%96%B9%E6%A1%88\n\n[custom]\nruleset=REJECT,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Privacy_Guard_Classical.yaml,28800\n;设置规则标志位\n;以下规则，按照从上往下的顺序遍历，优先命中上位规则，规则重复无影响\n;修改顺序会影响分流效果\n\n;本地地址和域名直连\nruleset=🎯 全球直连,[]GEOSITE,private\nruleset=🎯 全球直连,[]GEOIP,private,no-resolve\n;本项目收录的直连规则\nruleset=🎯 全球直连,clash-domain:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Custom_Direct_Domain.yaml,28800\nruleset=🎯 全球直连,clash-classic:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Custom_Direct_Classical_IP.yaml,28800\n;本项目收录的代理规则\nruleset=🚀 手动选择,clash-domain:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Custom_Proxy_Domain.yaml,28800\nruleset=🚀 手动选择,clash-classic:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Custom_Proxy_Classical_IP.yaml,28800\n;谷歌在国内可用的域名直连\nruleset=🎯 全球直连,[]GEOSITE,google-cn\n;国内游戏域名直连\nruleset=🎯 全球直连,[]GEOSITE,category-games@cn\n;Steam 下载 CDN 直连\nruleset=🎯 全球直连,clash-classic:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Steam_CDN_Classical.yaml,28800\n;各大游戏平台下载域名直连\nruleset=🎯 全球直连,[]GEOSITE,category-game-platforms-download\n;BT Tracker 相关域名直连\nruleset=🎯 全球直连,[]GEOSITE,category-public-tracker\n;即时通讯包括了 Telegram/WhatsApp/Line 等海外主流即时通讯软件域名\nruleset=💬 即时通讯,[]GEOSITE,category-communication\n;社交媒体包括了 Twitter(X)/Facebook/Instagram 等海外主流社交媒体\nruleset=🌐 社交媒体,[]GEOSITE,category-social-media-!cn\nruleset=🤖 ChatGPT,[]GEOSITE,openai\nruleset=🤖 AI服务,[]GEOSITE,category-ai-!cn\nruleset=🚀 GitHub,[]GEOSITE,github\n;测速工具包括 SpeedTest 等主流测速工具域名\nruleset=🚀 测速工具,[]GEOSITE,category-speedtest\nruleset=🎮 Steam,[]GEOSITE,steam\nruleset=📹 YouTube,[]GEOSITE,youtube\nruleset=🎥 AppleTV+,[]GEOSITE,apple-tvplus\nruleset=🍎 苹果服务,[]GEOSITE,apple\nruleset=Ⓜ️ 微软服务,[]GEOSITE,microsoft\nruleset=📢 谷歌FCM,[]GEOSITE,googlefcm\nruleset=🇬 谷歌服务,[]GEOSITE,google\nruleset=🎶 TikTok,[]GEOSITE,tiktok\nruleset=🎥 Netflix,[]GEOSITE,netflix\nruleset=🎥 DisneyPlus,[]GEOSITE,disney\nruleset=🎥 HBO,[]GEOSITE,hbo\nruleset=🎥 PrimeVideo,[]GEOSITE,primevideo\n;Emby 包括主流 Emby 服务相关域名\nruleset=🎥 Emby,[]GEOSITE,category-emby\nruleset=🎻 Spotify,[]GEOSITE,spotify\nruleset=📺 Bahamut,[]GEOSITE,bahamut\nruleset=🎮 游戏平台,[]GEOSITE,category-games\nruleset=🌎 国外媒体,[]GEOSITE,category-entertainment\nruleset=🛒 国外电商,[]GEOSITE,category-ecommerce\nruleset=🚀 手动选择,[]GEOSITE,gfw\nruleset=💬 即时通讯,[]GEOIP,telegram,no-resolve\nruleset=🌐 社交媒体,[]GEOIP,twitter,no-resolve\nruleset=🌐 社交媒体,[]GEOIP,facebook,no-resolve\nruleset=🇬 谷歌服务,[]GEOIP,google,no-resolve\nruleset=🎥 Netflix,[]GEOIP,netflix,no-resolve\n;由于 OpenClash 使用的大陆白名单收录不全，此处留有 geosite:cn 作为国内域名兜底\nruleset=🎯 全球直连,[]GEOSITE,cn\n;由于 OpenClash 使用的大陆白名单收录不全，此处留有 geoip:cn 作为国内 IP 兜底\nruleset=🎯 全球直连,[]GEOIP,cn,no-resolve\n;以上兜底规则会根据实际情况随时取消\n;PT/BT 优化开启会使 80/443 以外端口的流量直连\nruleset=🔀 非标端口,clash-classic:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Custom_Port_Direct.yaml,28800\n;国内冷门域名会命中漏网之鱼，如影响使用，请设置漏网之鱼直连\n;漏网之鱼直连时，无法通过 DNS 泄露测试，但是并不存在泄露\nruleset=🐟 漏网之鱼,[]FINAL\n;设置规则标志位结束\n\n;设置节点分组标志位\ncustom_proxy_group=🚀 手动选择`select`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=♻️ 自动选择`select`.*\ncustom_proxy_group=💬 即时通讯`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`[]🎯 全球直连\ncustom_proxy_group=🌐 社交媒体`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`[]🎯 全球直连`.*\ncustom_proxy_group=🚀 GitHub`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`[]🎯 全球直连\ncustom_proxy_group=🤖 ChatGPT`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇸🇬 新加坡节点`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🤖 AI服务`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇸🇬 新加坡节点`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🎶 TikTok`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=📹 YouTube`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇸🇬 新加坡节点`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🎥 Netflix`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇸🇬 新加坡节点`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🎥 DisneyPlus`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇸🇬 新加坡节点`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🎥 HBO`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇸🇬 新加坡节点`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🎥 PrimeVideo`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇸🇬 新加坡节点`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🎥 AppleTV+`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇸🇬 新加坡节点`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`[]🎯 全球直连`.*\ncustom_proxy_group=🎥 Emby`select`[]🚀 手动选择`[]♻️ 自动选择`[]🎯 全球直连`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🎻 Spotify`select`[]🚀 手动选择`[]♻️ 自动选择`[]🎯 全球直连`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=📺 Bahamut`select`[]🇼🇸 台湾节点`[]🚀 手动选择`[]🎯 全球直连`.*\ncustom_proxy_group=🌎 国外媒体`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🛒 国外电商`select`[]🚀 手动选择`[]♻️ 自动选择`[]🎯 全球直连`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=📢 谷歌FCM`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点\ncustom_proxy_group=🇬 谷歌服务`select`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🍎 苹果服务`select`[]🎯 全球直连`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=Ⓜ️ 微软服务`select`[]🎯 全球直连`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🎮 游戏平台`select`[]🎯 全球直连`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🎮 Steam`select`[]🎯 全球直连`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🚀 测速工具`select`[]🎯 全球直连`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🐟 漏网之鱼`select`[]🚀 手动选择`[]♻️ 自动选择`[]🎯 全球直连`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🔀 非标端口`select`[]🐟 漏网之鱼`[]🎯 全球直连\ncustom_proxy_group=🇭🇰 香港节点`select`(🇭🇰|港|\\bHK(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|hk|Hong Kong|HongKong|hongkong|HONG KONG|HONGKONG|深港|HKG|九龙|Kowloon|新界|沙田|荃湾|葵涌)\ncustom_proxy_group=🇺🇸 美国节点`select`(🇺🇸|美|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|纽约|纽纽|亚特兰大|迈阿密|华盛顿|\\bUS(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|United States|UnitedStates|UNITED STATES|USA|America|AMERICA|JFK|EWR|IAD|ATL|ORD|MIA|NYC|LAX|SFO|SEA|DFW|SJC)\ncustom_proxy_group=🇯🇵 日本节点`select`(🇯🇵|日本|川日|东京|大阪|泉日|埼玉|沪日|深日|(?<!尼|-)日|\\bJP(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Japan|JAPAN|JPN|NRT|HND|KIX|TYO|OSA|关西|Kansai|KANSAI)\ncustom_proxy_group=🇸🇬 新加坡节点`select`(🇸🇬|新加坡|坡|狮城|\\bSG(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Singapore|SINGAPORE|SIN)\ncustom_proxy_group=🇼🇸 台湾节点`select`(🇹🇼|🇼🇸|台|新北|彰化|\\bTW(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Taiwan|TAIWAN|TWN|TPE|ROC)\ncustom_proxy_group=🇰🇷 韩国节点`select`(🇰🇷|\\bKR(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Korea|KOREA|KOR|首尔|韩|韓|春川|Chuncheon|ICN)\ncustom_proxy_group=🎯 全球直连`select`[]DIRECT\n;设置分组标志位\n\n;下方参数请勿修改\nenable_rule_generator=true\noverwrite_original_rules=true\n\n",
     "lite": ";Custom_OpenClash_Rules\n;由社区维护的分流规则与防泄漏配置模板 \n;作者：https://github.com/Aethersailor\n;项目地址：https://github.com/Aethersailor/Custom_OpenClash_Rules\n;基于 ACL4SSR 模板魔改而来，感谢原作者！\n;<建议>搭配本项目配套设置，实现最佳化的 OpenClash 使用效果！\n;设置方案：https://github.com/Aethersailor/Custom_OpenClash_Rules/wiki/OpenClash-%E8%AE%BE%E7%BD%AE%E6%96%B9%E6%A1%88\n\n;轻量版分流规则\n;仅包含基本的分流功能以及基本的直连规则\n;适合不需要解锁和分流需求的用户\n\n[custom]\nruleset=REJECT,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Privacy_Guard_Classical.yaml,28800\n;设置规则标志位\n;以下规则，按照从上往下的顺序遍历，优先命中上位规则，规则重复无影响\n;修改顺序会影响分流效果\n\n;本地地址和域名直连\nruleset=🎯 全球直连,[]GEOSITE,private\nruleset=🎯 全球直连,[]GEOIP,private,no-resolve\n;本项目收录的直连规则\nruleset=🎯 全球直连,clash-domain:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Custom_Direct_Domain.yaml,28800\nruleset=🎯 全球直连,clash-classic:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Custom_Direct_Classical_IP.yaml,28800\n;本项目收录的代理规则\nruleset=🚀 手动选择,clash-domain:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Custom_Proxy_Domain.yaml,28800\nruleset=🚀 手动选择,clash-classic:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Custom_Proxy_Classical_IP.yaml,28800\n;谷歌在国内可用的域名直连\nruleset=🎯 全球直连,[]GEOSITE,google-cn\n;国内游戏域名直连\nruleset=🎯 全球直连,[]GEOSITE,category-games@cn\n;Steam 下载 CDN 直连\nruleset=🎯 全球直连,clash-classic:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Steam_CDN_Classical.yaml,2880\n;各大游戏平台下载域名直连\nruleset=🎯 全球直连,[]GEOSITE,category-game-platforms-download\n;BT Tracker 相关域名直连\nruleset=🎯 全球直连,[]GEOSITE,category-public-tracker\nruleset=🚀 GitHub,[]GEOSITE,github\nruleset=🚀 测速工具,[]GEOSITE,category-speedtest\nruleset=🍎 苹果服务,[]GEOSITE,apple\nruleset=🎮 Steam,[]GEOSITE,steam\nruleset=Ⓜ️ 微软服务,[]GEOSITE,microsoft\nruleset=📢 谷歌FCM,[]GEOSITE,googlefcm\nruleset=🇬 谷歌服务,[]GEOSITE,google\nruleset=🚀 手动选择,[]GEOSITE,gfw\nruleset=🎮 游戏平台,[]GEOSITE,category-games\nruleset=🇬 谷歌服务,[]GEOIP,google,no-resolve\n;由于 OpenClash 使用的大陆白名单收录不全，此处留有 geosite:cn 作为国内域名兜底\nruleset=🎯 全球直连,[]GEOSITE,cn\n;由于 OpenClash 使用的大陆白名单收录不全，此处留有 geoip:cn 作为国内 IP 兜底\nruleset=🎯 全球直连,[]GEOIP,cn,no-resolve\n;以上兜底规则会根据实际情况随时取消\n;PT/BT 优化开启会使 80/443 以外端口的流量直连\nruleset=🔀 非标端口,clash-classic:https://testingcf.jsdelivr.net/gh/Aethersailor/Custom_OpenClash_Rules@main/rule/Custom_Port_Direct.yaml,28800\n;国内冷门域名会命中漏网之鱼，如影响使用，请设置漏网之鱼直连\n;漏网之鱼直连时，无法通过 DNS 泄露测试，但是并不存在泄露\nruleset=🐟 漏网之鱼,[]FINAL\n;设置规则标志位结束\n\n;设置节点分组标志位\ncustom_proxy_group=🚀 手动选择`select`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`.*\ncustom_proxy_group=♻️ 自动选择`select`.*\ncustom_proxy_group=🚀 GitHub`select`[]🚀 手动选择`[]♻️ 自动选择`[]🎯 全球直连`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=📢 谷歌FCM`select`[]🚀 手动选择`[]♻️ 自动选择`[]🎯 全球直连`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点\ncustom_proxy_group=🇬 谷歌服务`select`[]🚀 手动选择`[]♻️ 自动选择`[]🎯 全球直连`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🍎 苹果服务`select`[]🎯 全球直连`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=Ⓜ️ 微软服务`select`[]🎯 全球直连`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🎮 游戏平台`select`[]🎯 全球直连`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🎮 Steam`select`[]🎯 全球直连`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🚀 测速工具`select`[]🎯 全球直连`[]🚀 手动选择`[]♻️ 自动选择`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🐟 漏网之鱼`select`[]🚀 手动选择`[]♻️ 自动选择`[]🎯 全球直连`[]🇭🇰 香港节点`[]🇺🇸 美国节点`[]🇯🇵 日本节点`[]🇸🇬 新加坡节点`[]🇼🇸 台湾节点`[]🇰🇷 韩国节点`.*\ncustom_proxy_group=🔀 非标端口`select`[]🐟 漏网之鱼`[]🎯 全球直连\ncustom_proxy_group=🇭🇰 香港节点`select`(🇭🇰|港|\\bHK(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|hk|Hong Kong|HongKong|hongkong|HONG KONG|HONGKONG|深港|HKG|九龙|Kowloon|新界|沙田|荃湾|葵涌)\ncustom_proxy_group=🇺🇸 美国节点`select`(🇺🇸|美|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|纽约|纽纽|亚特兰大|迈阿密|华盛顿|\\bUS(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|United States|UnitedStates|UNITED STATES|USA|America|AMERICA|JFK|EWR|IAD|ATL|ORD|MIA|NYC|LAX|SFO|SEA|DFW|SJC)\ncustom_proxy_group=🇯🇵 日本节点`select`(🇯🇵|日本|川日|东京|大阪|泉日|埼玉|沪日|深日|(?<!尼|-)日|\\bJP(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Japan|JAPAN|JPN|NRT|HND|KIX|TYO|OSA|关西|Kansai|KANSAI)\ncustom_proxy_group=🇸🇬 新加坡节点`select`(🇸🇬|新加坡|坡|狮城|\\bSG(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Singapore|SINGAPORE|SIN)\ncustom_proxy_group=🇼🇸 台湾节点`select`(🇹🇼|🇼🇸|台|新北|彰化|\\bTW(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Taiwan|TAIWAN|TWN|TPE|ROC)\ncustom_proxy_group=🇰🇷 韩国节点`select`(🇰🇷|\\bKR(?:[-_ ]?\\d+(?:[-_ ]?[A-Za-z]{2,})?)?\\b|Korea|KOREA|KOR|首尔|韩|韓|春川|Chuncheon|ICN)\ncustom_proxy_group=🎯 全球直连`select`[]DIRECT\n;设置分组标志位\n\n;下方参数请勿修改\nenable_rule_generator=true\noverwrite_original_rules=true\n\n",
     "gfw": ";Custom_OpenClash_Rules\n;全分组防 DNS 泄漏订阅转换模板\n;作者：https://github.com/Aethersailor\n;项目地址：https://github.com/Aethersailor/Custom_OpenClash_Rules\n;基于 ACL4SSR 模板魔改而来，感谢原作者！\n;<建议>搭配本项目配套设置，实现最佳化的 OpenClash 使用效果！\n;设置方案：https://github.com/Aethersailor/Custom_OpenClash_Rules/wiki/OpenClash-%E8%AE%BE%E7%BD%AE%E6%96%B9%E6%A1%88\n\n[custom]\nruleset=REJECT,clash-classic:https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Privacy_Guard_Classical.yaml,28800\n;设置规则标志位\n;以下规则，按照从上往下的顺序遍历，优先命中上位规则，规则重复无影响\n;修改顺序会影响分流效果\nruleset=🚀 手动选择,[]GEOSITE,gfw\nruleset=🚀 手动选择,[]GEOIP,telegram,no-resolve\nruleset=🚀 手动选择,[]GEOIP,facebook,no-resolve\nruleset=🚀 手动选择,[]GEOIP,twitter,no-resolve\nruleset=🎯 全球直连,[]FINAL\n;设置规则标志位结束\n\n;设置节点分组标志位\ncustom_proxy_group=🚀 手动选择`select`[]♻️ 自动选择`.*\ncustom_proxy_group=♻️ 自动选择`select`.*\ncustom_proxy_group=🎯 全球直连`select`[]DIRECT\n;设置分组标志位\n\n;下方参数请勿修改\nenable_rule_generator=true\noverwrite_original_rules=true\n\n",
@@ -9777,7 +9773,7 @@ export default {
         "onlyNodeRegions": [],
         "preferredNodeRegions": []
       },
-      "customBodySha256": "6444f53caf051609c384cbb1330270d651440cb0225e2288c2b4ec103ee283d7"
+      "customBodySha256": "9af6bf405de7737ddf42271419183ca1d8d9c90f953daab035c7e3dcff9775a2"
     },
     "only-us-sg-prefer-sg": {
       "spec": {
@@ -9792,7 +9788,7 @@ export default {
           "sg"
         ]
       },
-      "customBodySha256": "6e009b5ac34e2d7653f4663ef1935bdc245354b2eda628f9924dd8b5632da206"
+      "customBodySha256": "d8a222d7c36173a9861c902f663d4b367c382bb6fb7f556ccab62c20e6056e1a"
     },
     "disable-hk": {
       "spec": {
@@ -9804,7 +9800,7 @@ export default {
         "onlyNodeRegions": [],
         "preferredNodeRegions": []
       },
-      "customBodySha256": "9dc87f50756d7f3cab9fbed769b894a1e5783b65a8e255a6d3de30dee2000734"
+      "customBodySha256": "f66b35612da4b034ebc64332739ec30a3c5ff5b9b04ee31e9c84252696c2b0e4"
     },
     "disable-account-protected-service": {
       "spec": {
@@ -9817,7 +9813,7 @@ export default {
           "claude"
         ]
       },
-      "customBodySha256": "e3b4b9a9793a6452569554c6bdd8e154432075188c8a696ca7c458b9141efaa0"
+      "customBodySha256": "e7b408080c99eb6388d36012966ff6627020740de4ac8545f30cccc80ce15024"
     },
     "block-direct": {
       "spec": {
@@ -9828,7 +9824,7 @@ export default {
         "preferredNodeRegions": [],
         "allowDirect": false
       },
-      "customBodySha256": "04a0abf5289c32426c8e4ab952d6c22c5efdf8f8c7c1028d2d0a996e1386d2d7"
+      "customBodySha256": "9fa89898e8f2147d938d3edfea620377cead94ed026fe74b775e200740dfe152"
     },
     "fail-closed": {
       "spec": {
@@ -9839,7 +9835,7 @@ export default {
         "preferredNodeRegions": [],
         "failClosed": true
       },
-      "customBodySha256": "b18b4d4274453dbbd8d1b620f63379cc38490f7f58f80e36397125a49f0a9921"
+      "customBodySha256": "af228750a04f2154ac309726988d40c1c51e6610a51adde0ad531286eb8f9cdb"
     },
     "service-groups-hk-reordered": {
       "spec": {
@@ -10078,7 +10074,7 @@ export default {
           }
         ]
       },
-      "customBodySha256": "97c03b1e651a73e24707d59659c0847030fa4768ce2918c57900bc7298dac6a2"
+      "customBodySha256": "6783b09347ff25aba0ae3a03c688c73515c11541e8f57cbca77c9c9245f97c5e"
     },
     "service-groups-unassigned-chatgpt": {
       "spec": {
@@ -10305,7 +10301,7 @@ export default {
           }
         ]
       },
-      "customBodySha256": "99ef3cbff8a7dab8b156dce73a98401a65dcb5385fb8bae432b397104d9d1c2b"
+      "customBodySha256": "a64c69499ed102f62879d8095f9292d668a1f928b7a896d0eb2ed08e75d2831e"
     }
   }
 };

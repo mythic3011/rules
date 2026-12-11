@@ -1,247 +1,90 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, Mapping
 
+from ._validation_primitives import (
+    require_exact_int,
+    require_https_url,
+    require_non_empty_str,
+    require_safe_basename,
+    require_string_list,
+    require_unique_string_list,
+    require_versioned_mapping,
+)
 from .paths import CatalogPaths
+from .schema_models import (
+    AdGuardHomeDecl,
+    CatalogDocuments,
+    CompanionRuleDecl,
+    CompanionRulesDocument,
+    DnsPolicyDecl,
+    ExternalProviderDecl,
+    ExternalRouteDecl,
+    ExternalRoutingDocument,
+    GeositeRuleDecl,
+    PolicyGroupCandidateDecl,
+    ProcessRuleDecl,
+    ProfileDocument,
+    ProfilePolicyGroupDecl,
+    ProfileRouteDecl,
+    RegionDecl,
+    RegionsDocument,
+    RemoteRuleDecl,
+    ServiceAvailabilityDecl,
+    ServiceDecl,
+    ServicePolicyDecl,
+    ServicesDocument,
+    SubconverterCandidateDecl,
+    SubconverterGroupDecl,
+    SubconverterGroupsDecl,
+    SubconverterSelectorDecl,
+    SubconverterServiceDecl,
+    UpstreamRuleDecl,
+)
+
+__all__ = [
+    "SCHEMA_VERSION",
+    "DnsPolicyDecl",
+    "AdGuardHomeDecl",
+    "GeositeRuleDecl",
+    "RemoteRuleDecl",
+    "UpstreamRuleDecl",
+    "ProfileRouteDecl",
+    "SubconverterCandidateDecl",
+    "SubconverterGroupDecl",
+    "SubconverterGroupsDecl",
+    "PolicyGroupCandidateDecl",
+    "ProfilePolicyGroupDecl",
+    "ProfileDocument",
+    "RegionDecl",
+    "ServiceAvailabilityDecl",
+    "RegionsDocument",
+    "SubconverterSelectorDecl",
+    "SubconverterServiceDecl",
+    "ServicePolicyDecl",
+    "ServiceDecl",
+    "ServicesDocument",
+    "CompanionRuleDecl",
+    "ProcessRuleDecl",
+    "CompanionRulesDocument",
+    "ExternalProviderDecl",
+    "ExternalRouteDecl",
+    "ExternalRoutingDocument",
+    "CatalogDocuments",
+    "resolve_service_policy",
+    "load_profile_document",
+    "load_regions_document",
+    "load_services_document",
+    "load_companion_rules_document",
+    "load_external_routing_document",
+    "load_catalog_documents",
+]
 
 SCHEMA_VERSION = 1
 _REQUIRED_CORE_GROUPS = frozenset({"manual", "auto", "direct", "reject", "fallback"})
-
-
-@dataclass(frozen=True, slots=True)
-class DnsPolicyDecl:
-    order: int
-    selector: str
-    resolver_set: str
-
-
-@dataclass(frozen=True, slots=True)
-class AdGuardHomeDecl:
-    output_file: str
-    upstream_snapshot_file: str | None = None
-    upstream_base_url: str | None = None
-    upstream_lists: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class GeositeRuleDecl:
-    kind: Literal["geosite"]
-    value: str
-
-
-@dataclass(frozen=True, slots=True)
-class RemoteRuleDecl:
-    kind: Literal["remote"]
-    provider_key: str
-    url: str | None
-    source: str | None
-    path: str | None
-    behavior: Literal["classical", "domain"]
-    format: str
-    interval: int
-    ini_interval: int
-
-
-UpstreamRuleDecl = GeositeRuleDecl | RemoteRuleDecl
-
-
-@dataclass(frozen=True, slots=True)
-class ProfileRouteDecl:
-    kind: Literal["GEOSITE", "GEOIP"]
-    value: str
-    target_group_key: str
-    options: tuple[str, ...]
-    subconverter: bool
-
-
-@dataclass(frozen=True, slots=True)
-class SubconverterCandidateDecl:
-    kind: Literal["group-ref", "node-filter"]
-    value: str
-
-
-@dataclass(frozen=True, slots=True)
-class SubconverterGroupDecl:
-    group_key: str
-    candidates: tuple[SubconverterCandidateDecl, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class SubconverterGroupsDecl:
-    foundation: tuple[SubconverterGroupDecl, ...]
-    final: SubconverterGroupDecl
-
-
-@dataclass(frozen=True, slots=True)
-class PolicyGroupCandidateDecl:
-    kind: Literal["builtin", "group-ref"]
-    value: str
-
-
-@dataclass(frozen=True, slots=True)
-class ProfilePolicyGroupDecl:
-    id: str
-    group_key: str
-    kind: Literal["select"]
-    candidates: tuple[PolicyGroupCandidateDecl, ...]
-    default_selected: PolicyGroupCandidateDecl | None
-    include_provider_nodes: bool
-    mihomo_when: Literal["relaxed", "always"]
-    subconverter: bool
-
-
-@dataclass(frozen=True, slots=True)
-class ProfileDocument:
-    core_groups: Mapping[str, str]
-    other_region_group: str
-    provider_noise_exclude_terms: str
-    ai_hk_exclude_terms: str
-    ai_guard_geosites: tuple[str, ...]
-    adguard_home: AdGuardHomeDecl | None
-    dns_resolver_sets: Mapping[str, tuple[str, ...]]
-    dns_policies: tuple[DnsPolicyDecl, ...]
-    foundation_routes: tuple[ProfileRouteDecl, ...]
-    subconverter_groups: SubconverterGroupsDecl
-    policy_groups: tuple[ProfilePolicyGroupDecl, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class RegionDecl:
-    id: str
-    group: str
-    terms: str
-    name: str = ""
-    country_codes: tuple[str, ...] = ()
-    aliases: tuple[str, ...] = ()
-    keywords: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class ServiceAvailabilityDecl:
-    working_regions: tuple[str, ...] = ()
-    blocked_regions: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class RegionsDocument:
-    primary_order: tuple[str, ...]
-    regions: tuple[RegionDecl, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class SubconverterSelectorDecl:
-    mode: Literal["standard", "fixed", "stables"] = "standard"
-    emit_when_legacy_replaced: bool = False
-    group_keys: tuple[str, ...] = ()
-    comments: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class SubconverterServiceDecl:
-    selector: SubconverterSelectorDecl
-    rule_cluster: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class ServicePolicyDecl:
-    group: str
-    regions: tuple[str, ...]
-    direct_relaxed: bool
-    subconverter: SubconverterServiceDecl
-
-
-@dataclass(frozen=True, slots=True)
-class ServiceDecl:
-    id: str
-    provider_key: str
-    group: str
-    file: str
-    upstream_rules: tuple[UpstreamRuleDecl, ...]
-    payload: tuple[str, ...]
-    regions: tuple[str, ...]
-    direct_relaxed: bool
-    availability: ServiceAvailabilityDecl
-    dns_policies: tuple[DnsPolicyDecl, ...]
-    subconverter: SubconverterServiceDecl
-    projections: frozenset[Literal["mihomo", "subconverter"]]
-    family: str | None = None
-    policy_id: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ServicesDocument:
-    services: tuple[ServiceDecl, ...]
-    policies: Mapping[str, ServicePolicyDecl]
-
-
-@dataclass(frozen=True, slots=True)
-class CompanionRuleDecl:
-    id: str
-    category: Literal["ssh", "gaming", "finance", "privacy", "other"]
-    provider_key: str
-    group_key: str
-    file: str
-    render_mode: Literal["classical", "comment"]
-    payload: tuple[str, ...]
-    comments: tuple[str, ...]
-    comment_lines: tuple[str, ...]
-    mihomo: bool
-    subconverter_cluster: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class ProcessRuleDecl:
-    key: str
-    provider_key: str
-    file: str
-    group_key: str
-
-
-@dataclass(frozen=True, slots=True)
-class CompanionRulesDocument:
-    rulesets: tuple[CompanionRuleDecl, ...]
-    process_warning_lines: tuple[str, ...]
-    process_rulesets: tuple[ProcessRuleDecl, ...]
-
-
-
-
-@dataclass(frozen=True, slots=True)
-class ExternalProviderDecl:
-    behavior: Literal["domain", "classical"]
-    file: str
-
-
-@dataclass(frozen=True, slots=True)
-class ExternalRouteDecl:
-    id: str
-    kind: Literal["RULE-SET", "GEOIP", "SRC-IP-CIDR", "MATCH"]
-    value: str
-    target_group_key: str
-    strict_target_group_key: str | None
-    options: tuple[str, ...]
-    mihomo_when: Literal["relaxed", "always"]
-    provider: ExternalProviderDecl | None
-    subconverter_cluster: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class ExternalRoutingDocument:
-    routes: tuple[ExternalRouteDecl, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class CatalogDocuments:
-    catalog_dir: Path
-    profile: ProfileDocument
-    regions: RegionsDocument
-    services: ServicesDocument
-    companion_rules: CompanionRulesDocument
-    external_routing: ExternalRoutingDocument
 
 
 def _load_json(
@@ -253,32 +96,30 @@ def _load_json(
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"AI catalog file is unavailable or invalid: {path}") from exc
-    if not isinstance(value, dict) or value.get("schemaVersion") != SCHEMA_VERSION:
-        raise RuntimeError(f"Unsupported AI catalog schema: {path}")
-    optional = optional_keys or set()
-    actual = set(value)
-    if not expected_keys.issubset(actual) or actual - expected_keys - optional:
-        raise RuntimeError(f"AI catalog document has unknown or incomplete shape: {path}")
-    return value
+    return require_versioned_mapping(
+        value,
+        label=f"AI catalog document ({path})",
+        schema_version=SCHEMA_VERSION,
+        required_keys=expected_keys,
+        optional_keys=optional_keys,
+        error_cls=RuntimeError,
+    )
 
 
 def _string(value: object, field: str) -> str:
-    if not isinstance(value, str) or not value:
-        raise RuntimeError(f"AI catalog field must be a non-empty string: {field}")
-    return value
+    return require_non_empty_str(value, f"AI catalog {field}", error_cls=RuntimeError)
+
+
+def _safe_basename(value: object, field: str) -> str:
+    return require_safe_basename(value, f"AI catalog {field}", error_cls=RuntimeError)
 
 
 def _string_list(value: object, field: str) -> tuple[str, ...]:
-    if not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value):
-        raise RuntimeError(f"AI catalog field must be a string list: {field}")
-    return tuple(value)
+    return require_string_list(value, f"AI catalog {field}", error_cls=RuntimeError)
 
 
 def _unique_string_list(value: object, field: str) -> tuple[str, ...]:
-    result = _string_list(value, field)
-    if len(set(result)) != len(result):
-        raise RuntimeError(f"AI catalog field must contain unique values: {field}")
-    return result
+    return require_unique_string_list(value, f"AI catalog {field}", error_cls=RuntimeError)
 
 
 def _line_list(value: object, field: str) -> tuple[str, ...]:
@@ -295,9 +136,12 @@ def _dns_policy_list(value: object, field: str) -> tuple[DnsPolicyDecl, ...]:
         item_field = f"{field}[{index}]"
         if not isinstance(record, dict) or set(record) != {"order", "selector", "resolverSet"}:
             raise RuntimeError(f"AI catalog DNS policy has invalid shape: {item_field}")
-        order = record.get("order")
-        if type(order) is not int or order <= 0:
-            raise RuntimeError(f"AI catalog DNS policy order must be a positive integer: {item_field}")
+        order = require_exact_int(
+            record.get("order"),
+            f"AI catalog DNS policy order ({item_field})",
+            minimum=1,
+            error_cls=RuntimeError,
+        )
         policies.append(
             DnsPolicyDecl(
                 order=order,
@@ -538,13 +382,17 @@ def _upstream_rule_list(value: object, field: str) -> tuple[UpstreamRuleDecl, ..
         format_value = _string(record.get("format"), f"{item_field}.format")
         if format_value != "yaml":
             raise RuntimeError(f"AI catalog upstream rule format must be yaml for YAML/INI parity: {item_field}.format")
-        interval = record.get("interval")
-        ini_interval = record.get("iniInterval")
-        if type(interval) is not int or interval <= 0 or type(ini_interval) is not int or ini_interval <= 0:
-            raise RuntimeError(f"AI catalog upstream rule intervals must be positive integers: {item_field}")
-        url = _string(record.get("url"), f"{item_field}.url") if "url" in record else None
-        if url is not None and not url.startswith("https://"):
-            raise RuntimeError(f"AI catalog upstream rule URL must use HTTPS: {item_field}.url")
+        interval = require_exact_int(
+            record.get("interval"), f"{item_field}.interval", minimum=1, error_cls=RuntimeError
+        )
+        ini_interval = require_exact_int(
+            record.get("iniInterval"), f"{item_field}.iniInterval", minimum=1, error_cls=RuntimeError
+        )
+        url = (
+            require_https_url(record.get("url"), f"{item_field}.url", error_cls=RuntimeError)
+            if "url" in record
+            else None
+        )
         source = _string(record.get("source"), f"{item_field}.source") if "source" in record else None
         path = _string(record.get("path"), f"{item_field}.path") if "path" in record else None
         if path is not None:
@@ -850,7 +698,7 @@ def load_services_document(path: Path) -> ServicesDocument:
 
         service_id = _string(record.get("id"), f"{field}.id")
         provider_key = _string(record.get("providerKey"), f"{field}.providerKey")
-        file = _string(record.get("file"), f"{field}.file")
+        file = _safe_basename(record.get("file"), f"{field}.file")
         if service_id in ids or provider_key in provider_keys or file in files:
             raise RuntimeError(f"Duplicate AI service id/provider/file: {service_id}")
         if "upstreamRules" in record:
@@ -941,7 +789,7 @@ def load_companion_rules_document(path: Path) -> CompanionRulesDocument:
             raise RuntimeError(f"Companion rule record has invalid shape: {field}")
         rule_id = _string(record.get("id"), f"{field}.id")
         provider_key = _string(record.get("providerKey"), f"{field}.providerKey")
-        file = _string(record.get("file"), f"{field}.file")
+        file = _safe_basename(record.get("file"), f"{field}.file")
         if rule_id in ids or provider_key in provider_keys or file in files:
             raise RuntimeError(f"Duplicate companion rule id/provider/file: {rule_id}")
         ids.add(rule_id)
@@ -997,7 +845,7 @@ def load_companion_rules_document(path: Path) -> CompanionRulesDocument:
             raise RuntimeError(f"Companion process rule record has invalid shape: {field}")
         key = _string(record.get("key"), f"{field}.key")
         provider_key = _string(record.get("providerKey"), f"{field}.providerKey")
-        file = _string(record.get("file"), f"{field}.file")
+        file = _safe_basename(record.get("file"), f"{field}.file")
         if key in process_keys or provider_key in process_provider_keys or file in process_files:
             raise RuntimeError(f"Duplicate companion process key/provider/file: {key}")
         process_keys.add(key)
@@ -1079,7 +927,7 @@ def load_external_routing_document(path: Path) -> ExternalRoutingDocument:
             behavior = provider_raw.get("behavior")
             if behavior not in {"domain", "classical"}:
                 raise RuntimeError(f"Unknown external provider behavior: {field}.provider")
-            file = _string(provider_raw.get("file"), f"{field}.provider.file")
+            file = _safe_basename(provider_raw.get("file"), f"{field}.provider.file")
             if kind != "RULE-SET":
                 raise RuntimeError(f"Only RULE-SET external routes may declare providers: {field}")
             if value_raw in provider_values:

@@ -2,28 +2,44 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import yaml
+
 from .static_rules import (
     MANAGED_TAILSCALE_DOMAIN_MARKER, MANAGED_TAILSCALE_IP_MARKER, TAILSCALE_DOMAIN_ENTRIES,
 )
 from .settings import RULE_DIR
 from .writer import write_text
 
+
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def _parsed_payload_entries(text: str) -> set[str]:
+    parsed = yaml.load(text, Loader=_YAML_LOADER)
+    if isinstance(parsed, dict) and isinstance(parsed.get("payload"), list):
+        return {str(item) for item in parsed["payload"]}
+    return set(text.splitlines())
+
+
 def append_domain_entries(path: Path, marker: str, comment_lines: list[str], entries: list[str]) -> None:
     text = path.read_text(encoding="utf-8")
-    missing_entries = [entry for entry in entries if entry not in text]
-    if not missing_entries and marker in text:
+    has_marker = marker in text.splitlines()
+    existing_entries = _parsed_payload_entries(text)
+    missing_entries = [entry for entry in entries if entry not in existing_entries]
+    if not missing_entries and has_marker:
         return
 
     lines = text.rstrip().splitlines()
-    if marker not in text:
+    if not has_marker:
         lines.extend(["", marker, *comment_lines])
     for entry in missing_entries:
         lines.append(f"  - '{entry}'")
     write_text(path, "\n".join(lines))
 
+
 def append_comment_block(path: Path, marker: str, comment_lines: list[str]) -> None:
     text = path.read_text(encoding="utf-8")
-    if marker in text:
+    if marker in text.splitlines():
         return
     lines = text.rstrip().splitlines()
     lines.extend(["", marker, *comment_lines])

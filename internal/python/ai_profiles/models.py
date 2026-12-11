@@ -11,6 +11,10 @@ ProjectionTarget = Literal["mihomo", "subconverter"]
 IniRuleKind = Literal["remote-classical", "remote-domain", "geosite", "geoip", "final"]
 IniCandidateKind = Literal["group-ref", "node-filter"]
 IniProxyGroupKind = Literal["select", "url-test", "fallback"]
+
+
+def service_auto_group_name(service_group: str) -> str:
+    return f"{service_group} · 固定節點"
 IniSectionRole = Literal[
     "foundation-rules",
     "legacy-before",

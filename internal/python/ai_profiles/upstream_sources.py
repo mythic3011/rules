@@ -5,9 +5,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
-from urllib.parse import quote, urlparse
-from urllib.request import Request, urlopen
+from urllib.parse import quote
 
+from ._validation_primitives import require_https_url, require_non_empty_str, require_versioned_mapping
+from .io_utils import atomic_write_text, fetch_https_bytes
 from .settings import AI_CATALOG_DIR, AI_SOURCES_DIR
 
 _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -37,25 +38,6 @@ class UpstreamSourceManifest:
         return {source.repository: source for source in self.sources}
 
 
-def _valid_raw_base_url(value: str) -> bool:
-    try:
-        parsed = urlparse(value)
-    except ValueError:
-        return False
-    return (
-        parsed.scheme == "https"
-        and bool(parsed.netloc)
-        and parsed.username is None
-        and parsed.password is None
-        and not parsed.query
-        and not parsed.fragment
-    )
-
-
-def _manifest_path(catalog_dir: Path) -> Path:
-    return catalog_dir / "sources" / "upstream-sources.json"
-
-
 def load_upstream_source_manifest(
     path: Path | None = None,
     *,
@@ -67,10 +49,13 @@ def load_upstream_source_manifest(
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Upstream source manifest is unavailable: {manifest_path}") from exc
 
-    if not isinstance(value, dict) or set(value) != {"schemaVersion", "sources"}:
-        raise RuntimeError("Upstream source manifest has an unknown or incomplete shape")
-    if value.get("schemaVersion") != 1 or type(value.get("schemaVersion")) is not int:
-        raise RuntimeError("Upstream source manifest has an unsupported schema version")
+    value = require_versioned_mapping(
+        value,
+        label="Upstream source manifest",
+        schema_version=1,
+        required_keys={"schemaVersion", "sources"},
+        error_cls=RuntimeError,
+    )
     raw_sources = value.get("sources")
     if not isinstance(raw_sources, dict) or not raw_sources:
         raise RuntimeError("Upstream source manifest must declare at least one source")
@@ -84,13 +69,10 @@ def load_upstream_source_manifest(
             "label", "repository", "trackingRef", "revision", "rawBaseUrl"
         }:
             raise RuntimeError(f"Upstream source {source_id} has an unknown or incomplete shape")
-        label = raw.get("label")
+        label = require_non_empty_str(raw.get("label"), f"Upstream source {source_id}.label", error_cls=RuntimeError)
         repository = raw.get("repository")
         tracking_ref = raw.get("trackingRef")
         revision = raw.get("revision")
-        raw_base_url = raw.get("rawBaseUrl")
-        if not isinstance(label, str) or not label:
-            raise RuntimeError(f"Upstream source {source_id} has an invalid label")
         if not isinstance(repository, str) or not _REPOSITORY.fullmatch(repository):
             raise RuntimeError(f"Upstream source {source_id} has an invalid repository")
         if repository in repositories:
@@ -100,8 +82,13 @@ def load_upstream_source_manifest(
             raise RuntimeError(f"Upstream source {source_id} has an invalid trackingRef")
         if not isinstance(revision, str) or not _COMMIT.fullmatch(revision):
             raise RuntimeError(f"Upstream source {source_id} revision must be a lowercase 40-hex commit")
-        if not isinstance(raw_base_url, str) or not _valid_raw_base_url(raw_base_url):
-            raise RuntimeError(f"Upstream source {source_id} rawBaseUrl must be credential-free HTTPS")
+        raw_base_url = require_https_url(
+            raw.get("rawBaseUrl"),
+            f"Upstream source {source_id}.rawBaseUrl",
+            allow_query=False,
+            allow_fragment=False,
+            error_cls=RuntimeError,
+        )
         sources.append(
             UpstreamSource(
                 id=source_id,
@@ -117,9 +104,15 @@ def load_upstream_source_manifest(
 
 
 def _fetch_json(url: str) -> object:
-    request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "mythic3011-rules-upstream-refresh"})
-    with urlopen(request, timeout=30) as response:  # noqa: S310 - URL is derived from validated GitHub repository metadata.
-        return json.load(response)
+    raw = fetch_https_bytes(
+        url,
+        timeout=30,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "mythic3011-rules-upstream-refresh",
+        },
+    )
+    return json.loads(raw.decode("utf-8"))
 
 
 def refresh_upstream_source_manifest(
@@ -148,9 +141,5 @@ def refresh_upstream_source_manifest(
         changed = True
 
     if changed:
-        manifest.path.write_text(
-            json.dumps(value, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        atomic_write_text(manifest.path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
     return manifest.path
