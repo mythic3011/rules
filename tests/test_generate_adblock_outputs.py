@@ -6,6 +6,8 @@ import tempfile
 from internal.python.generate_adblock_outputs import (
     ROOT,
     apply_policies,
+    build_dnsmasq,
+    build_hosts,
     classify_rule_asset,
     collect_domains,
     normalize_domain,
@@ -14,6 +16,7 @@ from internal.python.generate_adblock_outputs import (
     parse_hosts,
     parse_adblock_domains,
     parse_plain_domains,
+    prune_covered_subdomains,
 )
 
 
@@ -40,6 +43,58 @@ class TestGenerateAdblockOutputs(unittest.TestCase):
 
         plain_text = "ad7.com\nad8.org\n#comment"
         self.assertEqual(parse_plain_domains(plain_text), {"ad7.com", "ad8.org"})
+
+    def test_parsers_reject_cosmetic_paths_badfilter_and_hosts_comments(self):
+        self.assertEqual(
+            parse_adblock_domains(
+                "||good.example^\n"
+                "youtube.com##.ad\n"
+                "example.com#@#.ad\n"
+                "||cdn.example.com/ads.js\n"
+                "||bad.example^$badfilter\n"
+                "||ctx.example^$domain=other.example\n"
+            ),
+            {"good.example"},
+        )
+        self.assertEqual(
+            parse_hosts("0.0.0.0 block.example # note evil.example\n192.0.2.10 notblock.example\n"),
+            {"block.example"},
+        )
+        self.assertEqual(
+            parse_dnsmasq_conf("address=/ok.example/\nserver=/ok2.example/#\nserver=/upstream.example/1.1.1.1\n"),
+            {"ok.example", "ok2.example"},
+        )
+
+    def test_multiline_yaml_sources_and_policies_parse_accurately(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path = Path(tmpdir) / "sources.yaml"
+            config_path.write_text(
+                "sources:\n"
+                "  - enabled: false\n"
+                "    id: disabled_src\n"
+                "    priority: 10\n"
+                "    format: domainswild2\n"
+                "    url: https://example.com/off.txt\n"
+                "  - enabled: true\n"
+                "    id: enabled_src\n"
+                "    priority: 20\n"
+                "    format: plain_domains\n"
+                "    url: https://example.com/on.txt\n",
+                encoding="utf-8",
+            )
+            with patch("internal.python.generate_adblock_outputs.fetch_text", return_value="on.example\n"):
+                all_domains, entries, _ = collect_domains(config_path)
+            self.assertEqual(all_domains, {"on.example"})
+            self.assertEqual([e["id"] for e in entries], ["enabled_src"])
+
+        from internal.python.generate_adblock_outputs import parse_yaml_tree
+
+        parsed = parse_yaml_tree(
+            "global:\n"
+            "  exclude_suffix:\n"
+            "    - example.org # inline comment\n"
+        )
+        self.assertEqual(parsed["global"]["exclude_suffix"], ["example.org"])
 
     @patch("internal.python.generate_adblock_outputs.fetch_text")
     def test_collect_domains_concurrent(self, mock_fetch_text):
@@ -137,6 +192,41 @@ class TestGenerateAdblockOutputs(unittest.TestCase):
         self.assertNotIn("drop.example", result)
         self.assertNotIn("bad.blocked.test", result)
         self.assertNotIn("ads.vendor.com", result)
+
+    def test_build_dnsmasq_prunes_covered_subdomains_while_hosts_preserves_all(self) -> None:
+        domains = sorted(
+            [
+                "ads.example.com",
+                "deep.ads.example.com",
+                "example.com",
+                "other.example.org",
+                "sub.other.example.org",
+            ]
+        )
+        self.assertEqual(
+            prune_covered_subdomains(domains),
+            ["example.com", "other.example.org"],
+        )
+        summary = {
+            "category": "adblock",
+            "generated_at": "2026-12-06T00:00:00Z",
+            "final_domain_count": len(domains),
+            "sources": [],
+        }
+
+        dnsmasq_output = build_dnsmasq(domains, summary)
+        hosts_output = build_hosts(domains, summary)
+
+        self.assertIn("# TOTAL: 2", dnsmasq_output)
+        self.assertIn("address=/example.com/", dnsmasq_output)
+        self.assertIn("address=/other.example.org/", dnsmasq_output)
+        self.assertNotIn("address=/ads.example.com/", dnsmasq_output)
+        self.assertNotIn("address=/deep.ads.example.com/", dnsmasq_output)
+        self.assertNotIn("address=/sub.other.example.org/", dnsmasq_output)
+
+        self.assertIn("# TOTAL: 5", hosts_output)
+        for domain in domains:
+            self.assertIn(f"0.0.0.0 {domain}", hosts_output)
 
 
 if __name__ == "__main__":

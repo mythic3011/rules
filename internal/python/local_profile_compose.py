@@ -8,12 +8,18 @@ rules, DNS, providers, or other public profile settings.
 from __future__ import annotations
 
 import copy
-import os
-import tempfile
+import math
+import sys
 from pathlib import Path
 from typing import Mapping
 
 import yaml
+
+_PY_ROOT = Path(__file__).resolve().parent
+if str(_PY_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PY_ROOT))
+
+from ai_profiles.io_utils import atomic_write_text
 
 
 class LocalComposeError(ValueError):
@@ -39,16 +45,21 @@ def _is_structurally_locked_selector(entry: Mapping[str, object]) -> bool:
 
 
 def _ensure_safe_yaml_value(value: object, context: str) -> None:
-    """Reject non-standard Python objects before passing them to safe_dump."""
-    if isinstance(value, _SCALAR_TYPES):
+    """Reject non-standard Python objects and non-finite floats before passing to safe_dump."""
+    value_type = type(value)
+    if value_type is float:
+        if not math.isfinite(value):
+            raise LocalComposeError(f"{context} contains a non-finite float")
         return
-    if isinstance(value, list):
-        for index, item in enumerate(value):
+    if value_type in _SCALAR_TYPES:
+        return
+    if value_type is list:
+        for index, item in enumerate(value):  # type: ignore[arg-type]
             _ensure_safe_yaml_value(item, f"{context}[{index}]")
         return
-    if isinstance(value, dict):
-        for key, item in value.items():
-            if not isinstance(key, str):
+    if value_type is dict:
+        for key, item in value.items():  # type: ignore[union-attr]
+            if type(key) is not str:
                 raise LocalComposeError(f"{context} mapping keys must be strings")
             _ensure_safe_yaml_value(item, f"{context}.{key}")
         return
@@ -152,38 +163,14 @@ def write_private_yaml(path: Path | str, value: Mapping[str, object]) -> None:
     destination = Path(path)
     if destination.exists() and destination.is_dir():
         raise LocalComposeError(f"private YAML destination is a directory: {destination}")
-    destination.parent.mkdir(parents=True, exist_ok=True)
     rendered = dump_yaml(value)
-
-    file_descriptor: int | None = None
-    temporary_path: Path | None = None
     try:
-        file_descriptor, temporary_name = tempfile.mkstemp(
-            prefix=f".{destination.name}.",
-            suffix=".tmp",
-            dir=destination.parent,
+        atomic_write_text(
+            destination,
+            rendered,
+            mode=0o600,
+            skip_if_unchanged=False,
+            fsync_dir=True,
         )
-        temporary_path = Path(temporary_name)
-        os.fchmod(file_descriptor, 0o600)
-        with os.fdopen(file_descriptor, "w", encoding="utf-8") as stream:
-            file_descriptor = None
-            stream.write(rendered)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary_path, destination)
-        try:
-            directory_descriptor = os.open(destination.parent, os.O_RDONLY)
-        except OSError:
-            directory_descriptor = None
-        if directory_descriptor is not None:
-            try:
-                os.fsync(directory_descriptor)
-            finally:
-                os.close(directory_descriptor)
     except OSError as exc:
         raise LocalComposeError(f"cannot write private YAML: {destination}") from exc
-    finally:
-        if file_descriptor is not None:
-            os.close(file_descriptor)
-        if temporary_path is not None and temporary_path.exists():
-            temporary_path.unlink()

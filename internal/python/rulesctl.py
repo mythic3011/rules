@@ -7,11 +7,14 @@ import json
 import shutil
 import subprocess
 import sys
-import urllib.request
 from pathlib import Path
 from typing import Any, Mapping
 
 ROOT = Path(__file__).resolve().parents[2]
+_PY_ROOT = Path(__file__).resolve().parent
+if str(_PY_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PY_ROOT))
+
 CATALOG_PATH = ROOT / "catalog.json"
 RULESCTL_CONFIG_PATH = ROOT / "internal" / "config" / "rulesctl.json"
 
@@ -29,11 +32,18 @@ ALLOWED_STEP_KEYS = frozenset(
         "steps",
     }
 )
+ALLOWED_WHEN_KEYS = frozenset({"which", "exists"})
 PIPELINE_NAMES = ("check", "checkNode", "generate", "refresh")
+_CATALOG_CACHE: tuple[tuple[int, int], dict] | None = None
 
 
 def load_catalog() -> dict:
-    return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    global _CATALOG_CACHE
+    stat = CATALOG_PATH.stat()
+    key = (stat.st_mtime_ns, stat.st_size)
+    if _CATALOG_CACHE is None or _CATALOG_CACHE[0] != key:
+        _CATALOG_CACHE = (key, json.loads(CATALOG_PATH.read_text(encoding="utf-8")))
+    return _CATALOG_CACHE[1]
 
 
 def profiles_by_id() -> dict[str, dict]:
@@ -68,12 +78,18 @@ def cmd_url(args: argparse.Namespace) -> None:
 
 
 def cmd_download(args: argparse.Namespace) -> None:
+    from ai_profiles.io_utils import atomic_write_bytes, fetch_https_bytes
+
     profile = require_profile(args.profile)
     url = artifact_url(profile, args.channel)
-    output = Path(args.output) if args.output else Path(profile["path"]).name
-    req = urllib.request.Request(url, headers={"User-Agent": "mythic3011-rulesctl/1"})
-    with urllib.request.urlopen(req, timeout=30) as response:
-        output.write_bytes(response.read())
+    output = Path(args.output) if args.output else Path(Path(profile["path"]).name)
+    data, _, _ = fetch_https_bytes(
+        url,
+        timeout=30.0,
+        max_bytes=16 * 1024 * 1024,
+        user_agent="mythic3011-rulesctl/1",
+    )
+    atomic_write_bytes(output, data, mode=0o644, skip_if_unchanged=False)
     print(output)
 
 
@@ -137,6 +153,15 @@ def _validate_pipeline(value: Any, label: str) -> None:
 def _validate_step(value: Any, label: str) -> None:
     step = _require_object(value, label)
     _unknown_keys(step, ALLOWED_STEP_KEYS, label)
+    for opt_key in ("skipMessage", "requiredWhich", "missingMessage"):
+        if opt_key in step and (not isinstance(step[opt_key], str) or not step[opt_key].strip()):
+            raise SystemExit(f"invalid rulesctl config: {label}.{opt_key} must be a non-empty string")
+    if "when" in step:
+        when = _require_object(step["when"], f"{label}.when")
+        _unknown_keys(when, ALLOWED_WHEN_KEYS, f"{label}.when")
+        for when_key in ("which", "exists"):
+            if when_key in when and (not isinstance(when[when_key], str) or not when[when_key].strip()):
+                raise SystemExit(f"invalid rulesctl config: {label}.when.{when_key} must be a non-empty string")
     if "steps" in step:
         if step.get("otherwise") not in (None, "skip"):
             raise SystemExit(f"invalid rulesctl config: {label}.otherwise must be skip")
@@ -297,6 +322,7 @@ def _csv_regions(value: str | None) -> tuple[str, ...]:
 
 
 def cmd_profile_render(args: argparse.Namespace) -> None:
+    from ai_profiles.io_utils import atomic_write_text
     from ai_profiles.profile_spec import ProfileSpec
     from ai_profiles.render.subconverter import render_ini
 
@@ -307,7 +333,7 @@ def cmd_profile_render(args: argparse.Namespace) -> None:
     )
     rendered = render_ini(spec)
     if args.output:
-        Path(args.output).write_text(rendered, encoding="utf-8")
+        atomic_write_text(Path(args.output), rendered, mode=0o644, skip_if_unchanged=False)
         print(args.output)
     else:
         sys.stdout.write(rendered)

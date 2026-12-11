@@ -345,11 +345,14 @@ def validate_service_policy(inventory: TransportInventory, policy: ServiceCandid
 
 
 def _resolve_selected(transport: Transport, environ: Mapping[str, str]) -> tuple[str, int, str | None, str | None]:
-    server = environ.get(transport.server_env, "")
-    if not server.strip():
+    raw_server = environ.get(transport.server_env, "")
+    server = raw_server.strip()
+    if not server:
         raise TransportConfigError(f"missing or empty environment variable: {transport.server_env}")
-    port_text = environ.get(transport.port_env, "")
-    if not port_text.strip():
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in server):
+        raise TransportConfigError(f"invalid server host in environment variable: {transport.server_env}")
+    port_text = environ.get(transport.port_env, "").strip()
+    if not port_text:
         raise TransportConfigError(f"missing or empty environment variable: {transport.port_env}")
     try:
         port = int(port_text)
@@ -359,11 +362,11 @@ def _resolve_selected(transport: Transport, environ: Mapping[str, str]) -> tuple
         raise TransportConfigError(f"invalid port in environment variable: {transport.port_env}")
     username = password = None
     if transport.username_env is not None and transport.password_env is not None:
-        username = environ.get(transport.username_env, "")
-        password = environ.get(transport.password_env, "")
-        if not username.strip():
+        username = environ.get(transport.username_env, "").strip()
+        password = environ.get(transport.password_env, "").strip()
+        if not username:
             raise TransportConfigError(f"missing or empty environment variable: {transport.username_env}")
-        if not password.strip():
+        if not password:
             raise TransportConfigError(f"missing or empty environment variable: {transport.password_env}")
     return server, port, username, password
 
@@ -381,6 +384,18 @@ def compile_service_transport_plan(
     validate_service_policy(inventory, policy, profile)
     env = os.environ if environ is None else environ
     candidates = policy.services.get(service_id, ())
+    trusted_by_region: dict[str, list[str]] = {}
+    for transport in inventory.transports.values():
+        if (
+            transport.metadata.trusted
+            and transport.metadata.region is not None
+            and service_id in frozenset(transport.allowed_services)
+            and profile in frozenset(transport.allowed_profiles)
+        ):
+            trusted_by_region.setdefault(transport.metadata.region, []).append(transport.transport_id)
+    for region_ids in trusted_by_region.values():
+        region_ids.sort()
+
     regions: dict[str, tuple[str, ...]] = {}
     selected: set[str] = set()
     auto_names: list[str] = []
@@ -393,31 +408,22 @@ def compile_service_transport_plan(
         else:
             auto_names.append(candidate.ref)
             members = tuple(
-                sorted(
-                    transport.transport_id
-                    for transport in inventory.transports.values()
-                    if transport.metadata.trusted
-                    and transport.metadata.region == value
-                    and service_id in transport.allowed_services
-                    and profile in transport.allowed_profiles
-                    and transport.transport_id not in selected
-                )
+                transport_id
+                for transport_id in trusted_by_region.get(value, ())
+                if transport_id not in selected
             )
             regions[value] = members
-            for transport_id in members:
-                selected.add(transport_id)
+            selected.update(members)
     names = set(reserved_names)
     if len(names) != len(tuple(reserved_names)):
         raise TransportConfigError("reserved names contain duplicates")
     proxies: list[MaterializedProxy] = []
     explanations: list[RedactedTransportExplanation] = []
-    used_names: set[str] = set()
     for transport_id in sorted(selected):
         transport = inventory.transports[transport_id]
-        if transport.display_name in names or transport.display_name in used_names:
+        if transport.display_name in names:
             raise TransportConfigError(f"duplicate or reserved display name: {transport.display_name}")
         names.add(transport.display_name)
-        used_names.add(transport.display_name)
         server, port, username, password = _resolve_selected(transport, env)
         proxies.append(
             MaterializedProxy(

@@ -19,14 +19,25 @@ Source of truth:
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import json
+import os
+from pathlib import Path
 import re
 import sys
-import urllib.request
-from datetime import datetime, timezone
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_PY_ROOT = Path(__file__).resolve().parent
+if str(_PY_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PY_ROOT))
+
+from ai_profiles.io_utils import (
+    atomic_write_text,
+    fetch_https_bytes,
+    load_yaml_unique,
+    make_unique_yaml_loader,
+    safe_resolve_under,
+)
 DATA_DIR = ROOT / "internal" / "config"
 FILTER_DATA_DIR = DATA_DIR / "filtering"
 DNS_DIR = ROOT / "dns"
@@ -44,19 +55,37 @@ DOMAIN_RE = re.compile(
 )
 
 IP_RULE_HINT_RE = re.compile(r"(^|_)(ip|classical_ip)(\.|_|$)", re.IGNORECASE)
+DNSMASQ_LINE_RE = re.compile(r"^(?:address|server)=/\.?([^/]+)/#?$")
+_HOSTS_BLOCK_IPS = frozenset({"0.0.0.0", "127.0.0.1", "::", "::1"})
+_ADBLOCK_COSMETIC_MARKERS = ("##", "#@#", "#?#", "#$#", "#%#")
+_ADBLOCK_REJECT_MODIFIER_PREFIXES = (
+    "~",
+    "badfilter",
+    "domain=",
+    "denyallow=",
+    "third-party",
+    "3p",
+    "first-party",
+    "1p",
+    "removeparam",
+    "redirect",
+    "rewrite",
+)
+_YAML_LOADER = make_unique_yaml_loader(ValueError)
+MAX_SOURCE_BYTES = 32 * 1024 * 1024
 
-_DOMAIN_INPUTS = ["domain"]
-_DOMAIN_MODES = ["exact_domain", "domain_suffix"]
-_CIDR_INPUTS = ["ip"]
-_CIDR_MODES = ["exact_ip", "cidr_containment"]
-_MIXED_INPUTS = ["domain", "ip"]
-_MIXED_MODES = [
+_DOMAIN_INPUTS = ("domain",)
+_DOMAIN_MODES = ("exact_domain", "domain_suffix")
+_CIDR_INPUTS = ("ip",)
+_CIDR_MODES = ("exact_ip", "cidr_containment")
+_MIXED_INPUTS = ("domain", "ip")
+_MIXED_MODES = (
     "exact_domain",
     "domain_suffix",
     "domain_keyword",
     "exact_ip",
     "cidr_containment",
-]
+)
 
 
 def read_simple_list(path: Path) -> list[str]:
@@ -76,32 +105,36 @@ def normalize_domain(raw: str) -> str | None:
     if not value or value.startswith("#"):
         return None
 
-    for prefix in ("||", "|", "*.", ".", "address=/.", "address=/", "server=/.", "server=/"):
+    dnsmasq_prefix = False
+    for prefix in ("address=/.", "address=/", "server=/.", "server=/"):
         if value.startswith(prefix):
-            value = value[len(prefix) :]
+            value = value[len(prefix) :].rstrip("/")
+            dnsmasq_prefix = True
+            break
+    if not dnsmasq_prefix:
+        for prefix in ("||", "|", "*.", "."):
+            if value.startswith(prefix):
+                value = value[len(prefix) :]
+        if value.endswith("^"):
+            value = value[:-1]
 
-    value = value.split("^", 1)[0]
-    value = value.split("/", 1)[0]
-    value = value.split("#", 1)[0]
-    value = value.strip(".")
-
-    if not value or any(ch in value for ch in " *!@[]()%:,\\"):
+    if not value or any(ch in value for ch in " *!@[]()%:,\\/#$^?"):
         return None
-    if not DOMAIN_RE.match(value):
+    value = value.strip(".")
+    if not value or not DOMAIN_RE.match(value):
         return None
     return value
 
 
 def fetch_text(url: str) -> str:
-    req = urllib.request.Request(
+    data, _, _ = fetch_https_bytes(
         url,
-        headers={
-            "User-Agent": "mythic3011-rules-adblock-generator/1.0",
-            "Accept": "text/plain, */*",
-        },
+        timeout=60.0,
+        max_bytes=MAX_SOURCE_BYTES,
+        user_agent="mythic3011-rules-adblock-generator/1.0",
+        accept="text/plain, */*",
     )
-    with urllib.request.urlopen(req, timeout=60) as response:
-        return response.read().decode("utf-8", errors="replace")
+    return data.decode("utf-8", errors="replace")
 
 
 def parse_domainswild2(text: str) -> set[str]:
@@ -122,7 +155,7 @@ def parse_dnsmasq_conf(text: str) -> set[str]:
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
-        match = re.match(r"^(?:address|server)=/\.?([^/]+)/", line)
+        match = DNSMASQ_LINE_RE.match(line)
         if not match:
             continue
         domain = normalize_domain(match.group(1))
@@ -134,11 +167,11 @@ def parse_dnsmasq_conf(text: str) -> set[str]:
 def parse_hosts(text: str) -> set[str]:
     domains: set[str] = set()
     for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
             continue
         parts = line.split()
-        if len(parts) < 2:
+        if len(parts) < 2 or parts[0] not in _HOSTS_BLOCK_IPS:
             continue
         for candidate in parts[1:]:
             domain = normalize_domain(candidate)
@@ -155,36 +188,31 @@ PARSERS = {
 
 
 def parse_simple_yaml_sources(text: str) -> list[dict[str, object]]:
+    loaded = load_yaml_unique(text, loader_cls=_YAML_LOADER, error_cls=ValueError)
+    if loaded is None:
+        return []
+    if not isinstance(loaded, dict):
+        raise ValueError("sources config root must be a mapping")
+    raw_sources = loaded.get("sources") or []
+    if not isinstance(raw_sources, list):
+        raise ValueError("sources must be a list")
     sources: list[dict[str, object]] = []
-    current: dict[str, object] | None = None
-
-    for raw_line in text.splitlines():
-        line = raw_line.rstrip()
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or stripped == "sources:":
-            continue
-        if stripped.startswith("- "):
-            if current:
-                sources.append(current)
-            current = {}
-            stripped = stripped[2:].strip()
-            if stripped:
-                key, value = [part.strip() for part in stripped.split(":", 1)]
-                current[key] = value
-            continue
-        if current is None or ":" not in stripped:
-            continue
-        key, value = [part.strip() for part in stripped.split(":", 1)]
-        if value.lower() == "true":
-            current[key] = True
-        elif value.lower() == "false":
-            current[key] = False
-        else:
-            current[key] = value
-
-    if current:
-        sources.append(current)
+    for item in raw_sources:
+        if not isinstance(item, dict):
+            raise ValueError("source entry must be a mapping")
+        sources.append(dict(item))
     return sources
+
+
+def _adblock_modifiers_supported(modifiers: str) -> bool:
+    for raw_opt in modifiers.split(","):
+        opt = raw_opt.strip().lower()
+        if not opt:
+            continue
+        for rejected in _ADBLOCK_REJECT_MODIFIER_PREFIXES:
+            if opt == rejected or opt.startswith(rejected):
+                return False
+    return True
 
 
 def parse_adblock_domains(text: str) -> set[str]:
@@ -195,9 +223,14 @@ def parse_adblock_domains(text: str) -> set[str]:
             continue
         if line.startswith("@@"):
             continue
-        if "$" in line:
-            line = line.split("$", 1)[0]
-        domain = normalize_domain(line)
+        if any(marker in line for marker in _ADBLOCK_COSMETIC_MARKERS):
+            continue
+        rule_body, sep, modifiers = line.partition("$")
+        if sep and not _adblock_modifiers_supported(modifiers):
+            continue
+        if "/" in rule_body or "*" in rule_body or "?" in rule_body:
+            continue
+        domain = normalize_domain(rule_body)
         if domain:
             domains.add(domain)
     return domains
@@ -234,7 +267,7 @@ def load_policies() -> dict[str, object]:
 
 
 def resolve_path(path_value: object) -> Path:
-    return ROOT / str(path_value)
+    return safe_resolve_under(ROOT, path_value)
 
 
 def load_categories() -> dict[str, dict[str, object]]:
@@ -262,58 +295,56 @@ def parse_scalar(value: str) -> object:
 
 
 def parse_yaml_tree(text: str) -> dict[str, object]:
-    root: dict[str, object] = {}
-    stack: list[tuple[int, dict[str, object]]] = [(-1, root)]
-
-    for raw_line in text.splitlines():
-        if not raw_line.strip() or raw_line.lstrip().startswith("#"):
-            continue
-        indent = len(raw_line) - len(raw_line.lstrip(" "))
-        stripped = raw_line.strip()
-        if ":" not in stripped:
-            continue
-        key, raw_value = stripped.split(":", 1)
-        key = key.strip()
-        raw_value = raw_value.strip()
-
-        while stack and indent <= stack[-1][0]:
-            stack.pop()
-        parent = stack[-1][1]
-
-        if raw_value == "":
-            new_node: dict[str, object] = {}
-            parent[key] = new_node
-            stack.append((indent, new_node))
-        else:
-            parent[key] = parse_scalar(raw_value)
-    return root
+    loaded = load_yaml_unique(text, loader_cls=_YAML_LOADER, error_cls=ValueError)
+    if loaded is None:
+        return {}
+    if not isinstance(loaded, dict):
+        raise ValueError("YAML document root must be a mapping")
+    return loaded
 
 
 def to_list(value: object) -> list[str]:
     if isinstance(value, list):
-        return [str(item).strip().lower() for item in value]
+        return [str(item).strip().lower() for item in value if isinstance(item, str) and item.strip()]
     return []
 
 
-def _policy_bucket(global_rules: object, category_rules: object, kind: str) -> dict[str, set[str]]:
+def _policy_bucket(global_rules: object, category_rules: object, kind: str) -> dict[str, object]:
     global_map = global_rules if isinstance(global_rules, dict) else {}
     category_map = category_rules if isinstance(category_rules, dict) else {}
+    exact = set(to_list(global_map.get(f"{kind}_exact")) + to_list(category_map.get(f"{kind}_exact")))
+    suffix = set(to_list(global_map.get(f"{kind}_suffix")) + to_list(category_map.get(f"{kind}_suffix")))
+    keywords = set(to_list(global_map.get(f"{kind}_keyword")) + to_list(category_map.get(f"{kind}_keyword")))
+    keyword_re = (
+        re.compile("|".join(re.escape(k) for k in sorted(keywords)))
+        if keywords
+        else None
+    )
     return {
-        "exact": set(to_list(global_map.get(f"{kind}_exact")) + to_list(category_map.get(f"{kind}_exact"))),
-        "suffix": set(to_list(global_map.get(f"{kind}_suffix")) + to_list(category_map.get(f"{kind}_suffix"))),
-        "keyword": set(to_list(global_map.get(f"{kind}_keyword")) + to_list(category_map.get(f"{kind}_keyword"))),
+        "exact": exact,
+        "suffix": suffix,
+        "keyword": keywords,
+        "keyword_re": keyword_re,
     }
 
 
-def _matches_policy_bucket(domain: str, bucket: dict[str, set[str]]) -> bool:
-    if domain in bucket["exact"]:
+def _matches_policy_bucket(domain: str, bucket: dict[str, object]) -> bool:
+    if domain in bucket["exact"]:  # type: ignore[operator]
         return True
-    if any(domain == suffix or domain.endswith(f".{suffix}") for suffix in bucket["suffix"]):
-        return True
-    return any(keyword in domain for keyword in bucket["keyword"])
+    suffixes = bucket["suffix"]  # type: ignore[assignment]
+    if suffixes:
+        parts = domain.split(".")
+        for idx in range(len(parts)):
+            if ".".join(parts[idx:]) in suffixes:
+                return True
+    keyword_re = bucket.get("keyword_re")
+    if keyword_re is not None:
+        return keyword_re.search(domain) is not None  # type: ignore[union-attr]
+    keywords = bucket["keyword"]  # type: ignore[assignment]
+    return any(keyword in domain for keyword in keywords)
 
 
-def should_exclude(domain: str, include: dict[str, set[str]], exclude: dict[str, set[str]]) -> bool:
+def should_exclude(domain: str, include: dict[str, object], exclude: dict[str, object]) -> bool:
     if _matches_policy_bucket(domain, include):
         return False
     return _matches_policy_bucket(domain, exclude)
@@ -326,7 +357,7 @@ def apply_policies(domains: set[str], category: str, policies: dict[str, object]
     include = _policy_bucket(global_rules, category_rules, "include")
     exclude = _policy_bucket(global_rules, category_rules, "exclude")
     result = {domain for domain in domains if not should_exclude(domain, include, exclude)}
-    result.update(include["exact"])
+    result.update(include["exact"])  # type: ignore[arg-type]
     return result
 
 
@@ -369,14 +400,37 @@ def collect_domains(
     return all_domains, source_entries, counts
 
 
-def build_header_lines(summary: dict[str, object], format_label: str) -> list[str]:
+def prune_covered_subdomains(sorted_domains: list[str]) -> list[str]:
+    """Drop domains already covered by a parent domain under dnsmasq address=/parent/."""
+    domain_set = set(sorted_domains)
+    pruned: list[str] = []
+    for domain in sorted_domains:
+        covered = False
+        idx = domain.find(".")
+        while idx != -1:
+            if domain[idx + 1 :] in domain_set:
+                covered = True
+                break
+            idx = domain.find(".", idx + 1)
+        if not covered:
+            pruned.append(domain)
+    return pruned
+
+
+def build_header_lines(
+    summary: dict[str, object],
+    format_label: str,
+    *,
+    total_count: int | None = None,
+) -> list[str]:
+    total = summary["final_domain_count"] if total_count is None else total_count
     lines = [
         "# Generated by internal/python/generate_adblock_outputs.py",
         f"# REPO: {REPO_URL}",
         f"# SOURCE: {REPO_URL}/blob/main/internal/python/generate_adblock_outputs.py",
         f"# CATEGORY: {summary['category']}",
         f"# GENERATED_AT: {summary['generated_at']}",
-        f"# TOTAL: {summary['final_domain_count']}",
+        f"# TOTAL: {total}",
         f"# FORMAT: {format_label}",
     ]
     for source in summary["sources"]:
@@ -389,10 +443,11 @@ def build_header_lines(summary: dict[str, object], format_label: str) -> list[st
 
 
 def build_dnsmasq(domains: list[str], summary: dict[str, object]) -> str:
+    pruned_domains = prune_covered_subdomains(domains)
     header = [
-        *build_header_lines(summary, "dnsmasq conf"),
+        *build_header_lines(summary, "dnsmasq conf", total_count=len(pruned_domains)),
     ]
-    body = [f"address=/{domain}/" for domain in domains]
+    body = [f"address=/{domain}/" for domain in pruned_domains]
     return "\n".join(header + [""] + body)
 
 
@@ -416,21 +471,19 @@ def build_clash_lite(domains: list[str], name: str, summary: dict[str, object]) 
 
 
 def write_text(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content.rstrip() + "\n", encoding="utf-8", newline="\n")
+    atomic_write_text(path, content.rstrip() + "\n", mode=0o644)
 
 
 def write_json(path: Path, payload: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    atomic_write_text(path, json.dumps(payload, indent=2, sort_keys=False) + "\n", mode=0o644)
 
 
 def _rule_asset(
     rel_path: str,
     *,
     asset_class: str,
-    supported_inputs: list[str],
-    matcher_modes: list[str],
+    supported_inputs: tuple[str, ...] | list[str],
+    matcher_modes: tuple[str, ...] | list[str],
     searchable: bool,
     generated: bool,
     rule_source: str,
@@ -439,8 +492,8 @@ def _rule_asset(
     return {
         "path": rel_path,
         "asset_class": asset_class,
-        "supported_inputs": supported_inputs,
-        "matcher_modes": matcher_modes,
+        "supported_inputs": list(supported_inputs),
+        "matcher_modes": list(matcher_modes),
         "searchable": searchable,
         "generated": generated,
         "rule_source": rule_source,
@@ -623,10 +676,19 @@ def build_rule_asset_inventory(generated_at: str) -> dict[str, object]:
     }
 
 
+def _generated_timestamp() -> str:
+    raw_epoch = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
+    if raw_epoch:
+        dt = datetime.fromtimestamp(int(raw_epoch), tz=timezone.utc)
+    else:
+        dt = datetime.now(timezone.utc)
+    return dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
 def main() -> int:
     policies = load_policies()
     categories = load_categories()
-    generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    generated_at = _generated_timestamp()
     index_payload: dict[str, object] = {
         "generated_at": generated_at,
         "repo": REPO_URL,
@@ -666,6 +728,7 @@ def main() -> int:
         clash_domains_set = apply_policies(clash_domains_set, category, policies)
         clash_domains = sorted(clash_domains_set)
 
+        dnsmasq_domains = prune_covered_subdomains(sorted_domains)
         summary = {
             "category": category,
             "generated_at": generated_at,
@@ -683,6 +746,7 @@ def main() -> int:
             "merged_pre_allowlist_count": len(merged_domains),
             "post_allowlist_count": len(post_allowlist_domains),
             "final_domain_count": len(sorted_domains),
+            "dnsmasq_domain_count": len(dnsmasq_domains),
             "clash_seed_count": len(clash_seed),
             "clash_domain_count": len(clash_domains),
             "sources": source_entries,
@@ -697,6 +761,7 @@ def main() -> int:
             {
                 "category": category,
                 "final_domain_count": len(sorted_domains),
+                "dnsmasq_domain_count": len(dnsmasq_domains),
                 "clash_domain_count": len(clash_domains),
                 "source_count": len(source_entries),
                 "report": f"reports/{category}.summary.json",
@@ -707,7 +772,7 @@ def main() -> int:
         )
 
         print(
-            f"Generated {meta['dnsmasq_output'].relative_to(ROOT)} with {len(sorted_domains)} domains."
+            f"Generated {meta['dnsmasq_output'].relative_to(ROOT)} with {len(dnsmasq_domains)} domains."
         )
         print(f"Generated {meta['hosts_output'].relative_to(ROOT)} with {len(sorted_domains)} domains.")
         print(f"Generated {meta['clash_output'].relative_to(ROOT)} with {len(clash_domains)} domains.")
