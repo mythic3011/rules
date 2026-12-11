@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unittest
 
 import yaml
@@ -7,7 +8,39 @@ import yaml
 from ai_profiles_test_support import ROOT
 
 
+_PINNED_ACTION_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$")
+
+
 class WorkflowDeliveryTest(unittest.TestCase):
+    def test_all_workflow_actions_are_pinned_to_commit_shas(self) -> None:
+        workflows = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+        self.assertTrue(workflows)
+        seen = 0
+        for workflow_path in workflows:
+            doc = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+            for job in (doc.get("jobs") or {}).values():
+                for step in job.get("steps") or []:
+                    uses = step.get("uses")
+                    if not uses:
+                        continue
+                    seen += 1
+                    with self.subTest(workflow=workflow_path.name, uses=uses):
+                        self.assertRegex(uses, _PINNED_ACTION_RE)
+        self.assertGreaterEqual(seen, 27)
+
+        rules_workflow = (ROOT / ".github/workflows/auto-generate-rules.yml").read_text(encoding="utf-8")
+        self.assertNotIn("sudo mv", rules_workflow)
+        self.assertRegex(rules_workflow, r"MIHOMO_SHA256:.*[0-9a-f]{64}")
+
+        ai_workflow = (ROOT / ".github/workflows/auto-generate-ai-profiles.yml").read_text(encoding="utf-8")
+        self.assertIn("cache: ${{ github.event_name != 'pull_request' }}", ai_workflow)
+
+        game_cdn_workflow = yaml.safe_load(
+            (ROOT / ".github/workflows/auto-update-game-cdn.yml").read_text(encoding="utf-8")
+        )
+        events = game_cdn_workflow.get("on", game_cdn_workflow.get(True))
+        self.assertNotIn("schedule", events)
+
     def test_ai_workflow_watches_refactored_python_package(self) -> None:
         workflow = (ROOT / ".github/workflows/auto-generate-ai-profiles.yml").read_text(encoding="utf-8")
         self.assertGreaterEqual(workflow.count('"internal/python/ai_profiles/**"'), 2)

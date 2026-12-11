@@ -3,6 +3,14 @@ on:
   push:
     paths:
       - "internal/python/generate_ai_profiles.py"
+      - "shell/**"
+      - "tools/shbundle.py"
+      - "dist/**"
+      - "setup/openclash/install.sh"
+      - "internal/config/release-signing.json"
+      - "internal/python/generate_distribution_bootstrap.py"
+      - "tools/*usign*"
+      - "tools/*guard_release.py"
       - "internal/python/generate_profile_service_runtime.py"
       - "apps/profile-service/**"
       - "internal/python/ai_profiles/**"
@@ -35,6 +43,14 @@ on:
   pull_request:
     paths:
       - "internal/python/generate_ai_profiles.py"
+      - "shell/**"
+      - "tools/shbundle.py"
+      - "dist/**"
+      - "setup/openclash/install.sh"
+      - "internal/config/release-signing.json"
+      - "internal/python/generate_distribution_bootstrap.py"
+      - "tools/*usign*"
+      - "tools/*guard_release.py"
       - "internal/python/generate_profile_service_runtime.py"
       - "apps/profile-service/**"
       - "internal/python/ai_profiles/**"
@@ -81,13 +97,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up mise
-        uses: jdx/mise-action@v5
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
         with:
+          cache: ${{ github.event_name != 'pull_request' }}
           install: false
 
       - name: Install pinned toolchain
@@ -107,12 +125,26 @@ jobs:
         run: |
           make ci
 
+      - name: Build pinned public release verifier
+        run: python3 tools/build_usign.py --directory "$RUNNER_TEMP/rules-usign"
+
+      - name: Verify published Guard release and download boundaries
+        env:
+          USIGN_BIN: ${{ runner.temp }}/rules-usign/build/usign
+          PYTHONPATH: internal/python:tests
+        run: |
+          python3 tools/verify_guard_release.py --usign "$USIGN_BIN"
+          python3 -m unittest test_release_signing
+
       - name: Refresh upstream AI host snapshot on schedule
         if: github.event_name == 'schedule'
         run: python3 internal/python/generate_ai_profiles.py --refresh-upstream-hosts
 
       - name: Generate repository outputs
         run: make generate
+
+      - name: Verify regenerated Guard release
+        run: python3 tools/verify_guard_release.py --usign "$RUNNER_TEMP/rules-usign/build/usign"
 
       - name: Validate generated outputs
         run: python3 internal/python/validate_generated_profiles.py
@@ -179,13 +211,13 @@ jobs:
 
     steps:
       - name: Checkout pushed revision
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Set up mise
-        uses: jdx/mise-action@v5
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
         with:
           install: false
 
@@ -214,6 +246,11 @@ jobs:
 
       - name: Audit generated upstream ownership
         run: python3 internal/python/generate_ai_profiles.py --audit-rule-coverage
+
+      - name: Verify Guard release before publication
+        run: |
+          python3 tools/build_usign.py --directory "$RUNNER_TEMP/rules-usign"
+          python3 tools/verify_guard_release.py --usign "$RUNNER_TEMP/rules-usign/build/usign"
 
       - name: Commit generated changes
         run: |

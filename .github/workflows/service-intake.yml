@@ -15,10 +15,12 @@ concurrency:
 
 jobs:
   propose:
-    if: contains(github.event.issue.labels.*.name, 'service-intake') || startsWith(github.event.issue.title, '[Service Intake]:')
+    if: >-
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) &&
+      (contains(github.event.issue.labels.*.name, 'service-intake') || startsWith(github.event.issue.title, '[Service Intake]:'))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
@@ -26,7 +28,7 @@ jobs:
       # the shared mise tool cache so it cannot populate cache entries restored
       # by trusted generation or deployment jobs.
       - name: Set up mise
-        uses: jdx/mise-action@v5
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
         with:
           cache: false
           install: false
@@ -62,6 +64,7 @@ jobs:
         id: branch
         env:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          SERVICE: ${{ steps.intake.outputs.service }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -eu
@@ -88,7 +91,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "feat(routing): intake service ${{ steps.intake.outputs.service }}"
+          git commit -m "feat(routing): intake service ${SERVICE}"
           if [ "$remote_exists" = true ]; then
             git push --force-with-lease origin HEAD:"$branch"
           else
