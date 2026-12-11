@@ -10,6 +10,12 @@ import unittest
 from pathlib import Path
 from typing import Any, Mapping
 
+from guard_test_helpers import (
+    install_fake_service,
+    run_guard_process,
+    shared_fake_bin_dir,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -258,9 +264,9 @@ class TemplateAndInstallCliTests(unittest.TestCase):
         self.lock_path = self.work / "openclash-guard.lock"
         self.stale_dir = self.work / "dnsmasq.d"
         self.stale_dir.mkdir()
-        _write_exec(self.bin / "uci", FAKE_UCI)
-        _write_exec(self.bin / "nft", FAKE_NFT)
-        _write_exec(self.bin / "curl", FAKE_CURL)
+        self.shared_bin = shared_fake_bin_dir(
+            {"uci": FAKE_UCI, "nft": FAKE_NFT, "curl": FAKE_CURL, "fake_initd": FAKE_INITD}
+        )
         self._write_uci({})
         self._write_nft()
         self.fetch_map.write_text("{}\n", encoding="utf-8")
@@ -298,15 +304,18 @@ class TemplateAndInstallCliTests(unittest.TestCase):
         return data
 
     def _install_service(self, name: str, *, enabled: bool = False, running: bool = False) -> None:
-        _write_exec(self.initd / name, FAKE_INITD)
-        if enabled:
-            (self.svc_state / f"{name}.enabled").write_text("", encoding="utf-8")
-        if running:
-            (self.svc_state / f"{name}.running").write_text("", encoding="utf-8")
+        install_fake_service(
+            self.initd,
+            self.svc_state,
+            name,
+            self.shared_bin / "fake_initd",
+            enabled=enabled,
+            running=running,
+        )
 
     def env(self, extra: Mapping[str, str] | None = None) -> dict[str, str]:
         env = {
-            "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "PATH": f"{self.bin}{os.pathsep}{self.shared_bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
             "HOME": str(self.base),
             "TMPDIR": str(self.work),
             "LC_ALL": "C",
@@ -340,14 +349,11 @@ class TemplateAndInstallCliTests(unittest.TestCase):
         stdin: str | None = None,
         timeout: int = 10,
     ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
+        return run_guard_process(
             ["/bin/sh", str(BUNDLE), *args],
-            capture_output=True,
-            text=True,
             env=self.env(extra),
             timeout=timeout,
             cwd=str(self.work),
-            check=False,
             input=stdin,
         )
 

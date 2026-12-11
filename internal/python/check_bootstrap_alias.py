@@ -4,22 +4,26 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+_PY_ROOT = Path(__file__).resolve().parent
+if str(_PY_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PY_ROOT))
+
 from ai_profiles.distribution import load_distribution
+from ai_profiles.io_utils import _HttpsRedirectHandler, fetch_https_bytes
 from ai_profiles.settings import AI_DISTRIBUTION_PATH
 
 MAX_REDIRECTS = 8
 MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
 
 
-class RedirectTracker(urllib.request.HTTPRedirectHandler):
+class RedirectTracker(_HttpsRedirectHandler):
     def __init__(self, initial_url: str) -> None:
-        super().__init__()
-        self.seen = {initial_url}
-        self.redirects: list[str] = []
+        super().__init__(initial_url, max_redirects=MAX_REDIRECTS)
 
     def redirect_request(
         self,
@@ -34,8 +38,6 @@ class RedirectTracker(urllib.request.HTTPRedirectHandler):
             raise urllib.error.HTTPError(new_url, code, "redirect loop", headers, None)
         if len(self.redirects) >= MAX_REDIRECTS:
             raise urllib.error.HTTPError(new_url, code, "too many redirects", headers, None)
-        self.seen.add(new_url)
-        self.redirects.append(new_url)
         return super().redirect_request(
             request, file_pointer, code, message, headers, new_url
         )
@@ -56,22 +58,20 @@ def validate_guard_artifact(body: bytes) -> str:
 
 
 def check_alias(catalog_path: Path, timeout: int) -> tuple[str, str, int]:
+    if timeout <= 0:
+        raise ValueError(f"timeout must be positive: {timeout}")
     catalog = load_distribution(catalog_path)
-    tracker = RedirectTracker(catalog.bootstrap_alias)
-    opener = urllib.request.build_opener(tracker)
-    request = urllib.request.Request(
+    body, final_url, redirect_count = fetch_https_bytes(
         catalog.bootstrap_alias,
-        headers={"User-Agent": "mythic3011-rules-bootstrap-smoke/1"},
+        timeout=float(timeout),
+        max_bytes=MAX_ARTIFACT_BYTES,
+        user_agent="mythic3011-rules-bootstrap-smoke/1",
+        max_redirects=MAX_REDIRECTS,
     )
-    with opener.open(request, timeout=timeout) as response:
-        if response.status != 200:
-            raise RuntimeError(f"bootstrap final response returned HTTP {response.status}")
-        final_url = response.geturl()
-        body = response.read(MAX_ARTIFACT_BYTES + 1)
-    if not tracker.redirects:
+    if redirect_count < 1:
         raise RuntimeError("bootstrap alias did not redirect")
     digest = validate_guard_artifact(body)
-    return final_url, digest, len(tracker.redirects)
+    return final_url, digest, redirect_count
 
 
 def main() -> None:

@@ -2,22 +2,25 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import copy
 import os
-import pty
 import re
-import select
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from typing import Any, Mapping
 
 from ai_profiles.distribution import load_distribution
 from ai_profiles.settings import AI_DISTRIBUTION_PATH
+from guard_test_helpers import (
+    install_fake_service,
+    run_guard_process,
+    run_guard_tty,
+    shared_fake_bin_dir,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SHBUNDLE_PATH = ROOT / "tools" / "shbundle.py"
@@ -42,20 +45,24 @@ FAKE_UCI = r'''#!/usr/bin/env python3
 import json
 import os
 import sys
-from pathlib import Path
 
-STATE_PATH = Path(os.environ["UCI_FAKE_STATE"])
+STATE_PATH = os.environ["UCI_FAKE_STATE"]
 
 
 def load():
-    if not STATE_PATH.is_file():
+    if not os.path.isfile(STATE_PATH):
         return {"committed": {}, "pending": {}}
-    return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    with open(STATE_PATH, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def save(state):
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    parent = os.path.dirname(STATE_PATH)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(STATE_PATH, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2)
+        f.write("\n")
 
 
 def package_of(option):
@@ -74,6 +81,58 @@ def render(value, delim):
     if isinstance(value, list):
         return delim.join(value)
     return str(value)
+
+
+def fmt_show(value):
+    if isinstance(value, list):
+        if not value:
+            return "''"
+        return " ".join("'" + str(x).replace("'", "'\\''") + "'" for x in value)
+    return "'" + str(value).replace("'", "'\\''") + "'"
+
+
+def apply_one(state, cmd, rest):
+    if cmd == "set":
+        if not rest or "=" not in rest[0]:
+            print("uci: invalid set", file=sys.stderr)
+            return 1, False
+        option, value = rest[0].split("=", 1)
+        if len(value) >= 2 and value[0] == "'" and value[-1] == "'":
+            value = value[1:-1]
+        state["pending"][option] = value
+        return 0, True
+    if cmd == "add_list":
+        if not rest or "=" not in rest[0]:
+            print("uci: invalid add_list", file=sys.stderr)
+            return 1, False
+        option, value = rest[0].split("=", 1)
+        if len(value) >= 2 and value[0] == "'" and value[-1] == "'":
+            value = value[1:-1]
+        found, current = lookup(state, option)
+        items = list(current) if found and isinstance(current, list) else ([] if not found else [current])
+        items.append(value)
+        state["pending"][option] = items
+        return 0, True
+    if cmd == "delete":
+        if not rest:
+            print("uci: missing option", file=sys.stderr)
+            return 1, False
+        option = rest[0]
+        found = option in state["pending"] or option in state["committed"]
+        state["pending"].pop(option, None)
+        state["committed"].pop(option, None)
+        return (0 if found else 1), True
+    if cmd == "commit":
+        pkg = rest[0] if rest else ""
+        keep = {}
+        for option, value in state["pending"].items():
+            if pkg and package_of(option) != pkg:
+                keep[option] = value
+                continue
+            state["committed"][option] = value
+        state["pending"] = keep
+        return 0, True
+    return None, False
 
 
 def main(argv):
@@ -107,35 +166,17 @@ def main(argv):
             return 1
         print(render(value, delim))
         return 0
-    if cmd == "set":
-        if not rest or "=" not in rest[0]:
-            print("uci: invalid set", file=sys.stderr)
+    if cmd == "show":
+        pkg = rest[0] if rest else ""
+        merged = {**state["committed"], **state["pending"]}
+        items = [(k, v) for k, v in merged.items() if not pkg or k == pkg or k.startswith(pkg + ".")]
+        if pkg and not items:
+            if not quiet:
+                print("uci: Entry not found", file=sys.stderr)
             return 1
-        option, value = rest[0].split("=", 1)
-        state["pending"][option] = value
-        save(state)
+        for k, v in items:
+            print(f"{k}={fmt_show(v)}")
         return 0
-    if cmd == "add_list":
-        if not rest or "=" not in rest[0]:
-            print("uci: invalid add_list", file=sys.stderr)
-            return 1
-        option, value = rest[0].split("=", 1)
-        found, current = lookup(state, option)
-        items = list(current) if found and isinstance(current, list) else ([] if not found else [current])
-        items.append(value)
-        state["pending"][option] = items
-        save(state)
-        return 0
-    if cmd == "delete":
-        if not rest:
-            print("uci: missing option", file=sys.stderr)
-            return 1
-        option = rest[0]
-        found = option in state["pending"] or option in state["committed"]
-        state["pending"].pop(option, None)
-        state["committed"].pop(option, None)
-        save(state)
-        return 0 if found else 1
     if cmd == "changes":
         pkg = rest[0] if rest else ""
         for option, value in state["pending"].items():
@@ -143,17 +184,31 @@ def main(argv):
                 continue
             print(f"{option}='{render(value, ' ')}'")
         return 0
-    if cmd == "commit":
-        pkg = rest[0] if rest else ""
-        keep = {}
-        for option, value in state["pending"].items():
-            if pkg and package_of(option) != pkg:
-                keep[option] = value
+    if cmd == "batch":
+        dirty = False
+        for line in sys.stdin.read().splitlines():
+            line = line.strip()
+            if not line:
                 continue
-            state["committed"][option] = value
-        state["pending"] = keep
-        save(state)
+            parts = line.split(None, 1)
+            rc, changed = apply_one(state, parts[0], [parts[1]] if len(parts) > 1 else [])
+            if changed:
+                dirty = True
+            if rc is None:
+                print(f"uci: unknown command {parts[0]}", file=sys.stderr)
+                return 1
+            if rc != 0 and parts[0] != "delete":
+                if dirty:
+                    save(state)
+                return rc
+        if dirty:
+            save(state)
         return 0
+    rc, dirty = apply_one(state, cmd, rest)
+    if rc is not None:
+        if dirty:
+            save(state)
+        return rc
     print(f"uci: unknown command {cmd}", file=sys.stderr)
     return 1
 
@@ -163,24 +218,25 @@ if __name__ == "__main__":
 '''
 
 FAKE_NFT = r'''#!/usr/bin/env python3
-import copy
 import json
 import os
 import re
 import sys
-from pathlib import Path
 
-STATE_PATH = Path(os.environ["NFT_FAKE_STATE"])
+STATE_PATH = os.environ["NFT_FAKE_STATE"]
 
 
 def load():
-    if not STATE_PATH.is_file():
+    if not os.path.isfile(STATE_PATH):
         return {"tables": {}, "batches": [], "next_handle": 1}
-    return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    with open(STATE_PATH, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def save(state):
-    STATE_PATH.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    with open(STATE_PATH, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2)
+        f.write("\n")
 
 
 def table_key(family, name):
@@ -378,13 +434,17 @@ def main(argv):
         i += 1
     state = load()
     if file_path is not None:
-        raw = sys.stdin.read() if file_path == "-" else Path(file_path).read_text(encoding="utf-8")
+        if file_path == "-":
+            raw = sys.stdin.read()
+        else:
+            with open(file_path, encoding="utf-8") as f:
+                raw = f.read()
         lines = [line for line in raw.splitlines() if line.strip() and not line.strip().startswith("#")]
         state.setdefault("batches", []).append(lines)
         if os.environ.get("NFT_FAKE_FAIL_BATCH") == "1":
             print("nft: injected transaction failure", file=sys.stderr)
             return 1
-        staged = copy.deepcopy(state)
+        staged = json.loads(json.dumps(state))
         rc = 0
         for line in raw.splitlines():
             line_rc = apply_line(staged, line)
@@ -455,10 +515,9 @@ if __name__ == "__main__":
 
 FAKE_INITD = r'''#!/bin/sh
 set -eu
-name=$(basename "$0")
+name=${0##*/}
 state=${SVC_FAKE_STATE:?}
 cmd=${1:-}
-mkdir -p "$state"
 case $cmd in
     enabled)
         [ -f "$state/$name.enabled" ]
@@ -475,13 +534,16 @@ case $cmd in
         [ -f "$state/$name.running" ]
         ;;
     restart)
+        mkdir -p "$state"
         printf '%s\n' "restart" >> "$state/$name.log"
         ;;
     enable)
+        mkdir -p "$state"
         printf '%s\n' "enable" >> "$state/$name.log"
         : > "$state/$name.enabled"
         ;;
     start)
+        mkdir -p "$state"
         printf '%s\n' "start" >> "$state/$name.log"
         : > "$state/$name.running"
         ;;
@@ -496,15 +558,16 @@ FAKE_CURL = r'''#!/usr/bin/env python3
 import json
 import os
 import sys
-from pathlib import Path
 
-MAP_PATH = Path(os.environ["FETCH_FAKE_MAP"])
-LOG_PATH = Path(os.environ["FETCH_FAKE_LOG"])
+MAP_PATH = os.environ["FETCH_FAKE_MAP"]
+LOG_PATH = os.environ["FETCH_FAKE_LOG"]
 
 
 def main(argv):
-    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with LOG_PATH.open("a", encoding="utf-8") as handle:
+    log_dir = os.path.dirname(LOG_PATH)
+    if log_dir:
+        os.makedirs(log_dir, exist_ok=True)
+    with open(LOG_PATH, "a", encoding="utf-8") as handle:
         handle.write("curl " + " ".join(argv) + "\n")
     output = None
     url = None
@@ -532,7 +595,11 @@ def main(argv):
             continue
         url = arg
         i += 1
-    mapping = json.loads(MAP_PATH.read_text(encoding="utf-8")) if MAP_PATH.is_file() else {}
+    if os.path.isfile(MAP_PATH):
+        with open(MAP_PATH, encoding="utf-8") as f:
+            mapping = json.load(f)
+    else:
+        mapping = {}
     spec = mapping.get(url or "")
     if spec is None or spec.get("fail"):
         print(f"curl: failed to fetch {url}", file=sys.stderr)
@@ -541,7 +608,8 @@ def main(argv):
     if output is None:
         sys.stdout.write(body)
         return 0
-    Path(output).write_text(body, encoding="utf-8")
+    with open(output, "w", encoding="utf-8") as f:
+        f.write(body)
     return 0
 
 
@@ -575,13 +643,11 @@ json_list "{POLICY}" gaming.protectedUdpPorts
 json_list "{POLICY}" gaming.tcpPorts
 if json_has "{POLICY}" protectionClasses.stable-session; then echo has-class; fi
 """
-        result = subprocess.run(
+        result = run_guard_process(
             ["/bin/sh", "-c", script],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
             env={**os.environ, "JSON_FORCE_AWK": "1", "LC_ALL": "C"},
+            cwd=ROOT,
+            timeout=5,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
@@ -601,13 +667,11 @@ set -eu
 . "{LIB_JSON}"
 if json_load "{path}"; then echo loaded; else echo rejected; fi
 """
-            result = subprocess.run(
+            result = run_guard_process(
                 ["/bin/sh", "-c", script],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=False,
                 env={**os.environ, "JSON_FORCE_AWK": "1", "LC_ALL": "C"},
+                cwd=raw,
+                timeout=5,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("rejected", result.stdout)
@@ -637,9 +701,9 @@ class GuardAppTests(unittest.TestCase):
         self.lock_path = self.work / "openclash-guard.lock"
         self.stale_dir = self.work / "dnsmasq.d"
         self.stale_dir.mkdir()
-        _write_exec(self.bin / "uci", FAKE_UCI)
-        _write_exec(self.bin / "nft", FAKE_NFT)
-        _write_exec(self.bin / "curl", FAKE_CURL)
+        self.shared_bin = shared_fake_bin_dir(
+            {"uci": FAKE_UCI, "nft": FAKE_NFT, "curl": FAKE_CURL, "fake_initd": FAKE_INITD}
+        )
         self._write_uci({})
         self._write_nft()
         self.fetch_map.write_text("{}\n", encoding="utf-8")
@@ -706,15 +770,18 @@ class GuardAppTests(unittest.TestCase):
         return data
 
     def _install_service(self, name: str, *, enabled: bool = False, running: bool = False) -> None:
-        _write_exec(self.initd / name, FAKE_INITD)
-        if enabled:
-            (self.svc_state / f"{name}.enabled").write_text("", encoding="utf-8")
-        if running:
-            (self.svc_state / f"{name}.running").write_text("", encoding="utf-8")
+        install_fake_service(
+            self.initd,
+            self.svc_state,
+            name,
+            self.shared_bin / "fake_initd",
+            enabled=enabled,
+            running=running,
+        )
 
     def env(self, extra: Mapping[str, str] | None = None) -> dict[str, str]:
         env = {
-            "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "PATH": f"{self.bin}{os.pathsep}{self.shared_bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
             "HOME": str(self.base),
             "TMPDIR": str(self.work),
             "LC_ALL": "C",
@@ -739,14 +806,11 @@ class GuardAppTests(unittest.TestCase):
         return env
 
     def run_guard(self, *args: str, extra: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
+        return run_guard_process(
             ["/bin/sh", str(BUNDLE), *args],
-            capture_output=True,
-            text=True,
             env=self.env(extra),
             timeout=10,
             cwd=str(self.work),
-            check=False,
         )
 
     def run_guard_tty(
@@ -756,50 +820,18 @@ class GuardAppTests(unittest.TestCase):
         extra: Mapping[str, str] | None = None,
         script_stdin: bool = False,
     ) -> subprocess.CompletedProcess[str]:
-        source_read = source_write = -1
-        if script_stdin:
-            source_read, source_write = os.pipe()
-        command = ["/bin/sh", "-s", "--", *args] if script_stdin else ["/bin/sh", str(BUNDLE), *args]
-        pid, master = pty.fork()
-        if pid == 0:
-            if script_stdin:
-                os.close(source_write)
-                os.dup2(source_read, 0)
-                os.close(source_read)
-            os.chdir(self.work)
-            os.execve("/bin/sh", command, self.env(extra))
-        os.set_blocking(master, False)
-        if script_stdin:
-            os.close(source_read)
-            os.write(source_write, BUNDLE.read_bytes())
-            os.close(source_write)
-        chunks: list[bytes] = []
-        deadline = time.monotonic() + 12
-        input_sent = False
-        while time.monotonic() < deadline:
-            ready, _, _ = select.select([master], [], [], 0.1)
-            if ready:
-                try:
-                    chunk = os.read(master, 65536)
-                    if chunk:
-                        chunks.append(chunk)
-                except OSError:
-                    pass
-            output = b"".join(chunks)
-            if not input_sent and b"Select an action" in output:
-                os.write(master, input_text.encode("utf-8"))
-                input_sent = True
-            waited, status = os.waitpid(pid, os.WNOHANG)
-            if waited == pid:
-                return subprocess.CompletedProcess(
-                    args=command,
-                    returncode=os.waitstatus_to_exitcode(status),
-                    stdout=output.decode("utf-8", errors="replace"),
-                    stderr="",
-                )
-        os.kill(pid, 9)
-        os.waitpid(pid, 0)
-        self.fail("interactive guard command timed out")
+        try:
+            return run_guard_tty(
+                bundle=BUNDLE,
+                input_text=input_text,
+                args=args,
+                env=self.env(extra),
+                cwd=self.work,
+                timeout=12.0,
+                script_stdin=script_stdin,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail("interactive guard command timed out")
 
     def load_nft_state(self) -> dict[str, Any]:
         return json.loads(self.nft_state.read_text(encoding="utf-8"))
@@ -844,11 +876,11 @@ class GuardAppTests(unittest.TestCase):
         self.assertTrue(text.startswith("#!/bin/sh\n"))
         self.assertEqual(text.count("#!/bin/sh"), 1)
         self.assertEqual(sum(1 for line in text.splitlines() if line.strip() == 'main "$@"'), 1)
-        syntax = subprocess.run(
+        syntax = run_guard_process(
             ["sh", "-n", str(BUNDLE)],
-            capture_output=True,
-            text=True,
-            check=False,
+            env=os.environ,
+            cwd=ROOT,
+            timeout=10,
         )
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
         loaded = shbundle.load_manifest(ROOT / "shell" / "manifest.json")
@@ -1110,6 +1142,10 @@ class GuardAppTests(unittest.TestCase):
         self.assertIn("Select an action", result.stdout)
 
     def test_piped_menu_setup_fetches_verified_self_and_policy(self) -> None:
+        verifier = os.environ.get("USIGN_BIN") or shutil.which("usign")
+        if not verifier:
+            self.skipTest("usign is required to test signed self-installation")
+        (self.bin / "usign").symlink_to(Path(verifier).resolve())
         self._install_service("openclash", enabled=True, running=True)
         self._write_uci({})
         prefix = self.base / "pipe-prefix"

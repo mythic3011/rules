@@ -1,386 +1,280 @@
 #!/bin/sh
 # Apply generated dnsmasq outputs to OpenWrt dnsmasq.
-
 set -eu
 
-RULES_BRANCH="${RULES_BRANCH:-main}"
-RULES_REPO="${RULES_REPO:-mythic3011/rules}"
+RULES_BRANCH="${RULES_BRANCH:-main}" RULES_REPO="${RULES_REPO:-mythic3011/rules}"
 CDN_BASE="${CDN_BASE:-https://testingcf.jsdelivr.net/gh/${RULES_REPO}@refs/heads/${RULES_BRANCH}}"
 MANIFEST_URL="${MANIFEST_URL:-${CDN_BASE}/setup/openclash/scripts/manifests/adblock.json}"
-AUTO_INSTALL_DEPS="${AUTO_INSTALL_DEPS:-1}"
-ALLOW_LEGACY_FALLBACK="${ALLOW_LEGACY_FALLBACK:-1}"
-ENABLE_ADBLOCK="${ENABLE_ADBLOCK:-1}"
-ENABLE_TRACKING_BLOCK="${ENABLE_TRACKING_BLOCK:-0}"
-ENABLE_TELEMETRY_BLOCK="${ENABLE_TELEMETRY_BLOCK:-0}"
-ENABLE_MALWARE_BLOCK="${ENABLE_MALWARE_BLOCK:-0}"
-ENABLE_HOSTS_MERGE="${ENABLE_HOSTS_MERGE:-0}"
-ENABLE_ADOBE_REMOTE="${ENABLE_ADOBE_REMOTE:-0}"
+AUTO_INSTALL_DEPS="${AUTO_INSTALL_DEPS:-1}" ALLOW_LEGACY_FALLBACK="${ALLOW_LEGACY_FALLBACK:-1}"
+ENABLE_ADBLOCK="${ENABLE_ADBLOCK:-1}" ENABLE_TRACKING_BLOCK="${ENABLE_TRACKING_BLOCK:-0}"
+ENABLE_TELEMETRY_BLOCK="${ENABLE_TELEMETRY_BLOCK:-0}" ENABLE_MALWARE_BLOCK="${ENABLE_MALWARE_BLOCK:-0}"
+ENABLE_HOSTS_MERGE="${ENABLE_HOSTS_MERGE:-0}" ENABLE_ADOBE_REMOTE="${ENABLE_ADOBE_REMOTE:-0}"
 ADOBE_REMOTE_URL="${ADOBE_REMOTE_URL:-https://raw.githubusercontent.com/ethanaicode/Adobe-Block-Hosts-List/refs/heads/main/hosts}"
-HOSTS_TARGET_FILE="${HOSTS_TARGET_FILE:-/etc/dnsmasq.custom-blocks.hosts}"
-ALLOW_ETC_HOSTS_MERGE="${ALLOW_ETC_HOSTS_MERGE:-0}"
-HOSTS_TAG_BEGIN="# RULES-ADBLOCK-HOSTS START"
-HOSTS_TAG_END="# RULES-ADBLOCK-HOSTS END"
-ADOBE_TAG_BEGIN="# ADOBE-HOSTS START"
-ADOBE_TAG_END="# ADOBE-HOSTS END"
+HOSTS_TARGET_FILE="${HOSTS_TARGET_FILE:-/etc/dnsmasq.custom-blocks.hosts}" ALLOW_ETC_HOSTS_MERGE="${ALLOW_ETC_HOSTS_MERGE:-0}"
+LOCK_DIR="${LOCK_DIR:-/tmp/rules-apply-adblock.lock}"
+HOSTS_TAG_BEGIN="# RULES-ADBLOCK-HOSTS START" HOSTS_TAG_END="# RULES-ADBLOCK-HOSTS END"
+ADOBE_TAG_BEGIN="# ADOBE-HOSTS START" ADOBE_TAG_END="# ADOBE-HOSTS END"
+MANIFEST_REJECTED="0" STAGED_HOSTS_FILE=""
 
-log() {
-    echo "[rules-adblock] $*"
+log() { echo "[rules-adblock] $*"; }
+
+validate_safe_text() {
+    case "$2" in ''|*\'*|*\"*|*\`*|*\$*|*\;*|*\|*|*\&*|*\>*|*\<*) log "invalid characters in $1" >&2; return 1 ;; esac
+    printf '%s' "$2" | LC_ALL=C grep -q '[[:space:][:cntrl:]]' && { log "invalid whitespace/control characters in $1" >&2; return 1; } || :
+}
+
+validate_https_url() {
+    validate_safe_text "$1" "$2" || return 1
+    case "$2" in https://*@*|https://*..*) log "invalid URL in $1" >&2; return 1 ;; https://*[!/]) ;; *) log "$1 must use https://" >&2; return 1 ;; esac
+}
+
+validate_runtime_inputs() {
+    case "$RULES_REPO" in *..*) log "invalid RULES_REPO" >&2; return 1 ;; esac
+    printf '%s\n' "$RULES_REPO" | LC_ALL=C grep -qE '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' || { log "invalid RULES_REPO" >&2; return 1; }
+    case "$RULES_BRANCH" in *..*) log "invalid RULES_BRANCH" >&2; return 1 ;; esac
+    printf '%s\n' "$RULES_BRANCH" | LC_ALL=C grep -qE '^[A-Za-z0-9._/-]+$' || { log "invalid RULES_BRANCH" >&2; return 1; }
+    validate_https_url CDN_BASE "$CDN_BASE" && validate_https_url MANIFEST_URL "$MANIFEST_URL" && validate_https_url ADOBE_REMOTE_URL "$ADOBE_REMOTE_URL"
 }
 
 detect_dnsmasq_dir() {
     UCI_OUTPUT="$(uci show dhcp.@dnsmasq[0] 2>/dev/null || true)"
-
-    if echo "$UCI_OUTPUT" | grep -qE 'cfg[0-9a-f]{6}'; then
-        HASH_ID="$(echo "$UCI_OUTPUT" | grep -oE 'cfg[0-9a-f]{6}' | head -1)"
-        echo "/tmp/dnsmasq.${HASH_ID}.d"
-        return 0
-    fi
-
-    if echo "$UCI_OUTPUT" | grep -qE '@dnsmasq\[[0-9]+\]'; then
-        echo "/tmp/dnsmasq.d"
-        return 0
-    fi
-
+    HASH_ID="$(printf '%s\n' "$UCI_OUTPUT" | sed -n 's/.*\(cfg[0-9a-f]\{6\}\).*/\1/p' | head -n 1 || true)"
+    [ -n "$HASH_ID" ] && { echo "/tmp/dnsmasq.${HASH_ID}.d"; return 0; }
+    printf '%s\n' "$UCI_OUTPUT" | grep -qE '@dnsmasq\[[0-9]+\]' && { echo "/tmp/dnsmasq.d"; return 0; }
     FALLBACK_DIR="$(find /tmp -maxdepth 1 -type d -name 'dnsmasq.*.d' | head -n 1)"
-    if [ -n "$FALLBACK_DIR" ]; then
-        echo "$FALLBACK_DIR"
-        return 0
-    fi
-
+    [ -n "$FALLBACK_DIR" ] && { echo "$FALLBACK_DIR"; return 0; }
     return 1
 }
 
-sync_conf() {
-    name="$1"
-    url="$2"
-    tmp_file="$(mktemp)"
-    log "downloading $name from $url"
-    curl -fsSL --retry 5 --retry-delay 2 "$url" -o "$tmp_file"
-    mv "$tmp_file" "$TARGET_DIR/$name"
+fetch_https_file() {
+    case "$1" in https://*) ;; *) log "refusing non-HTTPS URL" >&2; return 1 ;; esac
+    http_status="$(curl -fsS --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 --max-redirs 0 --max-filesize 26214400 --retry 5 --retry-delay 2 --write-out '%{http_code}' --url "$1" -o "$2")" || return 1
+    [ "$http_status" = 200 ] || { log "download did not return HTTP 200" >&2; return 1; }
 }
 
 download_to_temp() {
-    url="$1"
-    tmp_file="$(mktemp)"
-    curl -fsSL --retry 5 --retry-delay 2 "$url" -o "$tmp_file"
-    echo "$tmp_file"
+    tmp="$(mktemp)"
+    fetch_https_file "$1" "$tmp" || { rm -f "$tmp"; return 1; }
+    echo "$tmp"
+}
+
+validate_dnsmasq_conf() {
+    LC_ALL=C awk '
+        /^[[:space:]]*($|#)/ { next }
+        !/^address=\/[A-Za-z0-9.-]+\/$/ { exit 1 }
+        { d = substr($0, 10, length($0) - 10); if (length(d) > 253) exit 1
+          n = split(d, l, "."); for (i = 1; i <= n; i++) if (!length(l[i]) || length(l[i]) > 63 || l[i] !~ /^[A-Za-z0-9]/ || l[i] !~ /[A-Za-z0-9]$/) exit 1 }
+    ' "$1"
+}
+
+sync_conf() {
+    case "$1" in ''|*[!A-Za-z0-9_.-]*|*..*) log "invalid dnsmasq output name" >&2; return 1 ;; esac
+    tmp="$(mktemp)"
+    log "downloading $1"
+    if ! fetch_https_file "$2" "$tmp" || ! validate_dnsmasq_conf "$tmp"; then rm -f "$tmp"; return 1; fi
+    mv "$tmp" "$TARGET_DIR/$1"
 }
 
 hosts_to_dnsmasq_conf() {
-    title="$1"
-    source_file="$2"
-    target_file="$3"
-
     {
         echo "# Generated by setup/openclash/scripts/apply_adblock_dnsmasq.sh"
-        echo "# SOURCE: ${title}"
+        echo "# SOURCE: $1"
         echo "# FORMAT: dnsmasq conf"
-        awk '
-            /^[[:space:]]*($|#)/ { next }
-            NF < 2 { next }
-            {
-                for (i = 2; i <= NF; i++) {
-                    domain = tolower($i)
-                    sub(/\r$/, "", domain)
-                    if (domain ~ /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/) {
-                        print "address=/" domain "/"
-                    }
-                }
-            }
-        ' "$source_file" | sort -u
-    } > "$target_file"
+        awk '/^[[:space:]]*($|#)/||NF<2{next} {for(i=2;i<=NF;i++){if($i~/^#/)break; d=tolower($i); sub(/\r$/,"",d); if(d~/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/) print "address=/"d"/"}}' "$2" | sort -u
+    } > "$3"
 }
 
 guard_hosts_target() {
-    if [ "$HOSTS_TARGET_FILE" = "/etc/hosts" ] && [ "$ALLOW_ETC_HOSTS_MERGE" != "1" ]; then
-        log "/etc/hosts merge is disabled; use dnsmasq conf outputs or set HOSTS_TARGET_FILE to a dnsmasq addn-hosts file"
-        return 1
-    fi
+    [ "$HOSTS_TARGET_FILE" != "/etc/hosts" ] || [ "$ALLOW_ETC_HOSTS_MERGE" = 1 ] || {
+        log "/etc/hosts merge is disabled; use dnsmasq conf outputs or set HOSTS_TARGET_FILE to a dnsmasq addn-hosts file"; return 1
+    }
 }
 
-replace_tagged_section_from_file() {
-    target_file="$1"
-    tag_begin="$2"
-    tag_end="$3"
-    title="$4"
-    source_file="$5"
-
-    [ -f "$target_file" ] || : > "$target_file"
-    sed -i "/$tag_begin/,/$tag_end/d" "$target_file"
-    {
-        echo "$tag_begin"
-        echo "# ${title}"
-        cat "$source_file"
-        echo "$tag_end"
-    } >> "$target_file"
+validate_block_hosts() {
+    LC_ALL=C awk '
+        /^[[:space:]]*($|#)/ { next }
+        { if (($1!="0.0.0.0" && $1!="127.0.0.1" && $1!="::" && $1!="::1") || NF<2) exit 1
+          for (i=2;i<=NF;i++) { if ($i~/^#/) break; d=$i; sub(/\r$/,"",d); if (length(d)>253 || d~/[^A-Za-z0-9.-]/) exit 1
+            n=split(d,l,"."); for(j=1;j<=n;j++) if (!length(l[j])||length(l[j])>63||l[j]!~/^[A-Za-z0-9]/||l[j]!~/[A-Za-z0-9]$/) exit 1 } }
+    ' "$1"
 }
 
-replace_tagged_section_from_url() {
-    target_file="$1"
-    tag_begin="$2"
-    tag_end="$3"
-    title="$4"
-    url="$5"
-    tmp_file="$(download_to_temp "$url")"
-    replace_tagged_section_from_file "$target_file" "$tag_begin" "$tag_end" "$title" "$tmp_file"
-    rm -f "$tmp_file"
-}
+replace_tagged_section_from_file() (
+    validate_block_hosts "$5" || return 1
+    tmp="$(mktemp "${1}.XXXXXX")" || return 1
+    trap 'rm -f "$tmp"' 0
+    in=/dev/null
+    [ -f "$1" ] && { cp -p "$1" "$tmp" || return 1; in="$1"; } || chmod 644 "$tmp"
+    awk -v b="$2" -v e="$3" '$0==b{if(s)bad=1;s=1} !s{print} $0==e{if(!s)bad=1;s=0} END{exit(bad||s)}' "$in" > "$tmp" || return 1
+    { echo "$2"; echo "# $4"; awk '!/^[[:space:]]*($|#)/{print}' "$5"; echo "$3"; } >> "$tmp" || return 1
+    mv -f "$tmp" "$1"
+)
 
 expand_template() {
-    value="$1"
-    printf '%s' "$value" | sed \
-        -e "s|\${RULES_REPO}|$RULES_REPO|g" \
-        -e "s|\${RULES_BRANCH}|$RULES_BRANCH|g" \
-        -e "s|\${CDN_BASE}|$CDN_BASE|g"
+    RULES_TV="$1" RULES_TR="$RULES_REPO" RULES_TB="$RULES_BRANCH" RULES_TC="$CDN_BASE" awk '
+        function rep(s, k, v,   i, n, o) { o=""; n=length(k); while((i=index(s,k))>0){o=o substr(s,1,i-1) v; s=substr(s,i+n)} return o s }
+        BEGIN { print rep(rep(rep(ENVIRON["RULES_TV"],"${RULES_REPO}",ENVIRON["RULES_TR"]),"${RULES_BRANCH}",ENVIRON["RULES_TB"]),"${CDN_BASE}",ENVIRON["RULES_TC"]); exit }
+    ' | tr -d '\n'
 }
 
-append_hosts_section() {
-    title="$1"
-    url="$2"
-    tmp_file="$(download_to_temp "$url")"
-    {
-        echo "# ${title}"
-        cat "$tmp_file"
-    } >> /tmp/rules-adblock-hosts.merge
-    rm -f "$tmp_file"
-}
-
-env_bool() {
-    var_name="$1"
-    default_value="$2"
-    if [ -z "$var_name" ]; then
-        case "$default_value" in
-            true|1) echo "1" ;;
-            *) echo "0" ;;
-        esac
-        return 0
-    fi
-
-    eval "raw_value=\${$var_name-}"
-    if [ -n "${raw_value:-}" ]; then
-        case "$raw_value" in
-            1|true|TRUE|yes|YES|on|ON) echo "1" ;;
-            *) echo "0" ;;
-        esac
-        return 0
-    fi
-
-    case "$default_value" in
-        true|1) echo "1" ;;
-        *) echo "0" ;;
+manifest_env_value() {
+    case "$1" in
+        ENABLE_ADBLOCK) printf '%s' "$ENABLE_ADBLOCK" ;; ENABLE_TRACKING_BLOCK) printf '%s' "$ENABLE_TRACKING_BLOCK" ;;
+        ENABLE_TELEMETRY_BLOCK) printf '%s' "$ENABLE_TELEMETRY_BLOCK" ;; ENABLE_MALWARE_BLOCK) printf '%s' "$ENABLE_MALWARE_BLOCK" ;;
+        ENABLE_HOSTS_MERGE) printf '%s' "$ENABLE_HOSTS_MERGE" ;; ENABLE_ADOBE_REMOTE) printf '%s' "$ENABLE_ADOBE_REMOTE" ;;
+        HOSTS_TARGET_FILE) printf '%s' "$HOSTS_TARGET_FILE" ;; ADOBE_REMOTE_URL) printf '%s' "$ADOBE_REMOTE_URL" ;;
+        *) log "unsupported manifest environment selector" >&2; return 1 ;;
     esac
 }
 
-env_or_default() {
-    var_name="$1"
-    default_value="$2"
-    if [ -z "$var_name" ]; then
-        echo "$default_value"
-        return 0
-    fi
-
-    eval "raw_value=\${$var_name-}"
-    if [ -n "${raw_value:-}" ]; then
-        echo "$raw_value"
-    else
-        echo "$default_value"
-    fi
+env_bool() {
+    raw=""
+    [ -n "$1" ] && { raw="$(manifest_env_value "$1")" || return 1; }
+    case "${raw:-$2}" in 1|true|TRUE|yes|YES|on|ON) echo 1 ;; *) echo 0 ;; esac
 }
 
-ensure_jq() {
-    if command -v jq >/dev/null 2>&1; then
-        return 0
-    fi
+env_or_default() {
+    raw=""
+    [ -n "$1" ] && { raw="$(manifest_env_value "$1")" || return 1; }
+    echo "${raw:-$2}"
+}
 
-    if [ "$AUTO_INSTALL_DEPS" != "1" ]; then
-        log "jq is required for manifest mode and AUTO_INSTALL_DEPS=0"
-        return 1
-    fi
-
-    if ! command -v opkg >/dev/null 2>&1; then
-        log "jq is missing and opkg is unavailable"
-        return 1
-    fi
-
-    log "jq missing, installing via opkg"
-    opkg update
-    opkg install jq
-    command -v jq >/dev/null 2>&1
+validate_manifest() {
+    jq -e -s '
+        def txt: type=="string" and length>0 and (test("[\u0000-\u001f\u007f]")|not);
+        def en: ((has("enabled_env")|not) or ((.enabled_env|txt) and (.enabled_env as $e | ["ENABLE_ADBLOCK","ENABLE_TRACKING_BLOCK","ENABLE_TELEMETRY_BLOCK","ENABLE_MALWARE_BLOCK","ENABLE_HOSTS_MERGE","ENABLE_ADOBE_REMOTE"]|any(.==$e)))) and ((has("enabled_default")|not) or (.enabled_default|type=="boolean"));
+        def uniq: length==(map(.name)|unique|length);
+        def src: type=="object" and en and (.title|txt) and ((has("url_env")|not) or .url_env=="ADOBE_REMOTE_URL") and ((.url_default//.url)|txt);
+        def conf: type=="object" and en and (.name|txt) and (.name|test("^[A-Za-z0-9][A-Za-z0-9_-]*$")) and (.url|txt);
+        def hsec: type=="object" and en and (.name=="rules-adblock" or .name=="adobe-remote") and (.sources|type=="array" and length>0 and all(.[];src));
+        length==1 and (.[0]|type=="object" and (.dnsmasq_confs|type=="array" and length>0 and uniq and all(.[];conf) and any(.[];.enabled_default==true)) and ((has("hosts_sections")|not) or (.hosts_sections|type=="array" and uniq and all(.[];hsec))))
+    ' "$1" >/dev/null 2>&1
 }
 
 load_manifest() {
-    ensure_jq || return 1
+    MANIFEST_REJECTED="0"
+    command -v jq >/dev/null 2>&1 || { [ "$AUTO_INSTALL_DEPS" = 1 ] && command -v opkg >/dev/null 2>&1 && { opkg update; opkg install jq; }; command -v jq >/dev/null 2>&1; } || return 1
     MANIFEST_FILE="$(download_to_temp "$MANIFEST_URL")" || return 1
-    jq -e . "$MANIFEST_FILE" >/dev/null 2>&1 || {
-        log "manifest is not valid JSON: $MANIFEST_URL"
-        return 1
-    }
+    validate_manifest "$MANIFEST_FILE" || { log "manifest does not match the adblock contract"; MANIFEST_REJECTED="1"; rm -f "$MANIFEST_FILE"; MANIFEST_FILE=; return 1; }
 }
 
 apply_manifest_dnsmasq_confs() {
-    jq -c '.dnsmasq_confs[]?' "$MANIFEST_FILE" | while IFS= read -r item; do
-        enabled_env="$(printf '%s' "$item" | jq -r '.enabled_env // empty')"
-        enabled_default="$(printf '%s' "$item" | jq -r '.enabled_default // false')"
-        enabled="$(env_bool "$enabled_env" "$enabled_default")"
-        [ "$enabled" = "1" ] || continue
-
-        name="$(printf '%s' "$item" | jq -r '.name')"
-        url_template="$(printf '%s' "$item" | jq -r '.url')"
-        sync_conf "rules-${name}.dnsmasq.conf" "$(expand_template "$url_template")"
+    d="$(printf '\037')"
+    jq -r '.dnsmasq_confs[]?|[(.enabled_env//""),((.enabled_default//false)|tostring),.name,.url,"1"]|join("\u001f")' "$MANIFEST_FILE" \
+    | while IFS="$d" read -r ee ed nm ut _s; do
+        en="$(env_bool "$ee" "$ed")" || return 1
+        [ "$en" = 1 ] || continue
+        sync_conf "rules-${nm}.dnsmasq.conf" "$(expand_template "$ut")" || return 1
     done
 }
 
-apply_manifest_hosts_sections() {
-    jq -c '.hosts_sections[]?' "$MANIFEST_FILE" | while IFS= read -r section; do
-        enabled_env="$(printf '%s' "$section" | jq -r '.enabled_env // empty')"
-        enabled_default="$(printf '%s' "$section" | jq -r '.enabled_default // false')"
-        enabled="$(env_bool "$enabled_env" "$enabled_default")"
-        [ "$enabled" = "1" ] || continue
-        guard_hosts_target || return 1
+_flush_manifest_hosts_section() {
+    [ -s "$5" ] || { log "no enabled sources for hosts section $1, skipping"; return 0; }
+    log "merging hosts section $1 into ${HOSTS_TARGET_FILE}"
+    replace_tagged_section_from_file "$2" "$3" "$4" "$1" "$5" || return 1
+    [ -n "$STAGED_HOSTS_FILE" ] && : > "${STAGED_HOSTS_FILE}.dirty" || :
+}
 
-        target_env="$(printf '%s' "$section" | jq -r '.target_file_env // empty')"
-        target_default="$(printf '%s' "$section" | jq -r '.target_file_default // "/etc/hosts"')"
-        target_file="$(env_or_default "$target_env" "$target_default")"
-        tag_begin="$(printf '%s' "$section" | jq -r '.tag_begin')"
-        tag_end="$(printf '%s' "$section" | jq -r '.tag_end')"
-        section_name="$(printf '%s' "$section" | jq -r '.name')"
-
-        tmp_merge="$(mktemp)"
-        printf '%s' "$section" | jq -c '.sources[]?' | while IFS= read -r source; do
-            source_enabled_env="$(printf '%s' "$source" | jq -r '.enabled_env // empty')"
-            source_enabled_default="$(printf '%s' "$source" | jq -r '.enabled_default // true')"
-            source_enabled="$(env_bool "$source_enabled_env" "$source_enabled_default")"
-            [ "$source_enabled" = "1" ] || continue
-
-            title="$(printf '%s' "$source" | jq -r '.title')"
-            url_env="$(printf '%s' "$source" | jq -r '.url_env // empty')"
-            url_default="$(printf '%s' "$source" | jq -r '.url_default // .url // empty')"
-            url="$(env_or_default "$url_env" "$url_default")"
-            url="$(expand_template "$url")"
-
-            downloaded="$(download_to_temp "$url")"
-            {
-                echo "# ${title}"
-                cat "$downloaded"
-                echo
-            } >> "$tmp_merge"
-            rm -f "$downloaded"
+apply_manifest_hosts_sections() (
+    d="$(printf '\037')"
+    sdir="$(mktemp -d)" || return 1
+    trap 'rm -rf "$sdir"' 0 2 3 15
+    jq -r '.hosts_sections[]? | (["S",(.enabled_env//""),((.enabled_default//false)|tostring),.name,"1"]|join("\u001f")), (.sources[]?|["R",(.enabled_env//""),((.enabled_default//true)|tostring),.title,(.url_env//""),(.url_default//.url//""),"1"]|join("\u001f"))' "$MANIFEST_FILE" \
+    | {
+        idx=0 act=0 nm= tgt= tb= te= mrg=
+        while IFS="$d" read -r rec f1 f2 f3 f4 f5 _s; do
+            if [ "$rec" = S ]; then
+                [ "$act" = 1 ] && { _flush_manifest_hosts_section "$nm" "$tgt" "$tb" "$te" "$mrg" || return 1; act=0; }
+                idx=$((idx + 1))
+                [ "$(env_bool "$f1" "$f2")" = 1 ] || continue
+                guard_hosts_target || return 1
+                tgt="${STAGED_HOSTS_FILE:-$HOSTS_TARGET_FILE}"
+                case "$f3" in rules-adblock) tb="$HOSTS_TAG_BEGIN"; te="$HOSTS_TAG_END" ;; adobe-remote) tb="$ADOBE_TAG_BEGIN"; te="$ADOBE_TAG_END" ;; *) return 1 ;; esac
+                nm="$f3" mrg="${sdir}/m-${idx}" act=1; : > "$mrg"
+            elif [ "$rec" = R ] && [ "$act" = 1 ]; then
+                [ "$(env_bool "$f1" "$f2")" = 1 ] || continue
+                url="$(expand_template "$(env_or_default "$f4" "$f5")")"
+                dl="$(download_to_temp "$url")" || return 1
+                { echo "# ${f3}"; cat "$dl"; echo; } >> "$mrg"
+                rm -f "$dl"
+            fi
         done
-
-        if [ ! -s "$tmp_merge" ]; then
-            rm -f "$tmp_merge"
-            log "no enabled sources for hosts section ${section_name}, skipping"
-            continue
-        fi
-
-        log "merging hosts section ${section_name} into ${target_file}"
-        replace_tagged_section_from_file "$target_file" "$tag_begin" "$tag_end" "$section_name" "$tmp_merge"
-        rm -f "$tmp_merge"
-    done
-}
+        [ "$act" = 1 ] && _flush_manifest_hosts_section "$nm" "$tgt" "$tb" "$te" "$mrg" || :
+    }
+)
 
 apply_remote_hosts_dnsmasq_confs() {
-    if [ "$ENABLE_ADOBE_REMOTE" = "1" ]; then
-        log "converting remote Adobe hosts into dnsmasq conf"
-        downloaded="$(download_to_temp "$ADOBE_REMOTE_URL")"
-        hosts_to_dnsmasq_conf "adobe-remote" "$downloaded" "$TARGET_DIR/rules-adobe-remote.dnsmasq.conf"
-        rm -f "$downloaded"
-    fi
+    [ "$ENABLE_ADOBE_REMOTE" = 1 ] || return 0
+    dl="$(download_to_temp "$ADOBE_REMOTE_URL")" || return 1
+    hosts_to_dnsmasq_conf adobe-remote "$dl" "$TARGET_DIR/rules-adobe-remote.dnsmasq.conf" || { rm -f "$dl"; return 1; }
+    rm -f "$dl"
 }
+
+apply_staged_update() (
+    TARGET_DIR="$(detect_dnsmasq_dir)" || { log "unable to detect dnsmasq rule directory"; return 1; }
+    mkdir -p "$TARGET_DIR" || return 1
+    inst_dir="$TARGET_DIR"
+    TARGET_DIR="$(mktemp -d "$inst_dir/.rules-stage.XXXXXX")" || return 1
+    STAGED_HOSTS_FILE="$TARGET_DIR/.hosts-target.staged"
+    [ -f "$HOSTS_TARGET_FILE" ] && { cp -p "$HOSTS_TARGET_FILE" "$STAGED_HOSTS_FILE" || { rm -rf "$TARGET_DIR"; return 1; }; }
+    trap 'rm -f "$TARGET_DIR"/* "$TARGET_DIR"/.hosts-* 2>/dev/null || true; rmdir "$TARGET_DIR" 2>/dev/null || true' 0
+    "$@" || return 1
+    new_names=" "
+    for f in "$TARGET_DIR"/rules-*.dnsmasq.conf; do
+        [ -f "$f" ] || continue
+        new_names="$new_names$(basename "$f") "
+        mv "$f" "$inst_dir/" || return 1
+    done
+    for f in "$inst_dir"/rules-*.dnsmasq.conf; do
+        [ -f "$f" ] || continue
+        case "$new_names" in *" $(basename "$f") "*) ;; *) rm -f "$f" || return 1 ;; esac
+    done
+    [ -f "${STAGED_HOSTS_FILE}.dirty" ] && { mv -f "$STAGED_HOSTS_FILE" "$HOSTS_TARGET_FILE" || return 1; } || :
+)
 
 apply_manifest() {
-    TARGET_DIR="$(detect_dnsmasq_dir)" || {
-        log "unable to detect dnsmasq rule directory"
-        return 1
-    }
-
-    mkdir -p "$TARGET_DIR"
-    rm -f "$TARGET_DIR"/rules-*.dnsmasq.conf
-    apply_manifest_dnsmasq_confs
-    apply_remote_hosts_dnsmasq_confs
-    apply_manifest_hosts_sections
+    validate_manifest "${MANIFEST_FILE:-}" || { log "manifest does not match the adblock contract"; MANIFEST_REJECTED="1"; return 1; }
+    apply_staged_update apply_manifest_inputs
 }
+apply_manifest_inputs() { apply_manifest_dnsmasq_confs && apply_remote_hosts_dnsmasq_confs && apply_manifest_hosts_sections; }
+apply_legacy() { apply_staged_update apply_legacy_inputs; }
 
-apply_legacy() {
-    TARGET_DIR="$(detect_dnsmasq_dir)" || {
-        log "unable to detect dnsmasq rule directory"
-        return 1
-    }
-
-    mkdir -p "$TARGET_DIR"
-    rm -f "$TARGET_DIR"/rules-*.dnsmasq.conf
-
-    if [ "$ENABLE_ADBLOCK" = "1" ]; then
-        sync_conf "rules-adblock.dnsmasq.conf" "${CDN_BASE}/dns/adblock.dnsmasq.conf"
-    fi
-
-    if [ "$ENABLE_TRACKING_BLOCK" = "1" ]; then
-        sync_conf "rules-tracking.dnsmasq.conf" "${CDN_BASE}/dns/tracking.dnsmasq.conf"
-    fi
-
-    if [ "$ENABLE_TELEMETRY_BLOCK" = "1" ]; then
-        sync_conf "rules-telemetry.dnsmasq.conf" "${CDN_BASE}/dns/telemetry.dnsmasq.conf"
-    fi
-
-    if [ "$ENABLE_MALWARE_BLOCK" = "1" ]; then
-        sync_conf "rules-malware.dnsmasq.conf" "${CDN_BASE}/dns/malware.dnsmasq.conf"
-    fi
-
-    if [ "$ENABLE_HOSTS_MERGE" = "1" ]; then
+apply_legacy_inputs() {
+    for p in "ENABLE_ADBLOCK:$ENABLE_ADBLOCK:adblock" "ENABLE_TRACKING_BLOCK:$ENABLE_TRACKING_BLOCK:tracking" \
+             "ENABLE_TELEMETRY_BLOCK:$ENABLE_TELEMETRY_BLOCK:telemetry" "ENABLE_MALWARE_BLOCK:$ENABLE_MALWARE_BLOCK:malware"; do
+        name="${p##*:}" rest="${p%:*}"; [ "${rest#*:}" = 1 ] && { sync_conf "rules-${name}.dnsmasq.conf" "${CDN_BASE}/dns/${name}.dnsmasq.conf" || return 1; }
+    done
+    if [ "$ENABLE_HOSTS_MERGE" = 1 ]; then
         guard_hosts_target || return 1
-        log "merging enabled hosts outputs into $HOSTS_TARGET_FILE"
-        [ -f "$HOSTS_TARGET_FILE" ] || : > "$HOSTS_TARGET_FILE"
-        sed -i "/$HOSTS_TAG_BEGIN/,/$HOSTS_TAG_END/d" "$HOSTS_TARGET_FILE"
-        : > /tmp/rules-adblock-hosts.merge
-
-        if [ "$ENABLE_ADBLOCK" = "1" ]; then
-            append_hosts_section "adblock" "${CDN_BASE}/dns/adblock.hosts.txt"
-        fi
-        if [ "$ENABLE_TRACKING_BLOCK" = "1" ]; then
-            append_hosts_section "tracking" "${CDN_BASE}/dns/tracking.hosts.txt"
-        fi
-        if [ "$ENABLE_TELEMETRY_BLOCK" = "1" ]; then
-            append_hosts_section "telemetry" "${CDN_BASE}/dns/telemetry.hosts.txt"
-        fi
-        if [ "$ENABLE_MALWARE_BLOCK" = "1" ]; then
-            append_hosts_section "malware" "${CDN_BASE}/dns/malware.hosts.txt"
-        fi
-
-        {
-            echo "$HOSTS_TAG_BEGIN"
-            cat /tmp/rules-adblock-hosts.merge
-            echo "$HOSTS_TAG_END"
-        } >> "$HOSTS_TARGET_FILE"
-        rm -f /tmp/rules-adblock-hosts.merge
+        mrg="$(mktemp "$TARGET_DIR/.hosts-merge.XXXXXX")" || return 1
+        for p in "ENABLE_ADBLOCK:$ENABLE_ADBLOCK:adblock" "ENABLE_TRACKING_BLOCK:$ENABLE_TRACKING_BLOCK:tracking" \
+                 "ENABLE_TELEMETRY_BLOCK:$ENABLE_TELEMETRY_BLOCK:telemetry" "ENABLE_MALWARE_BLOCK:$ENABLE_MALWARE_BLOCK:malware"; do
+            name="${p##*:}" rest="${p%:*}"
+            if [ "${rest#*:}" = 1 ]; then
+                dl="$(download_to_temp "${CDN_BASE}/dns/${name}.hosts.txt")" || { rm -f "$mrg"; return 1; }
+                { echo "# $name"; cat "$dl"; } >> "$mrg"; rm -f "$dl"
+            fi
+        done
+        replace_tagged_section_from_file "${STAGED_HOSTS_FILE:-$HOSTS_TARGET_FILE}" "$HOSTS_TAG_BEGIN" "$HOSTS_TAG_END" rules-adblock "$mrg" || { rm -f "$mrg"; return 1; }
+        [ -n "$STAGED_HOSTS_FILE" ] && : > "${STAGED_HOSTS_FILE}.dirty"
+        rm -f "$mrg"
     fi
-
     apply_remote_hosts_dnsmasq_confs
 }
 
 main() {
+    validate_runtime_inputs || exit 1
+    mkdir "$LOCK_DIR" 2>/dev/null || { log "another instance is already running ($LOCK_DIR)" >&2; exit 1; }
+    trap 'rmdir "$LOCK_DIR" 2>/dev/null || true; rm -f "${MANIFEST_FILE:-}"' 0 2 3 15
     manifest_ok="0"
     if load_manifest; then
-        if apply_manifest; then
-            manifest_ok="1"
-        else
-            log "manifest mode failed"
-        fi
-        rm -f "${MANIFEST_FILE:-}"
-    else
-        log "manifest mode unavailable"
+        apply_manifest && manifest_ok="1" || log "manifest mode failed"
+        rm -f "${MANIFEST_FILE:-}"; MANIFEST_FILE=
+    else log "manifest mode unavailable"; fi
+    if [ "$manifest_ok" != 1 ]; then
+        [ "$MANIFEST_REJECTED" = 1 ] && { log "refusing legacy fallback after manifest contract rejection" >&2; exit 1; }
+        [ "$ALLOW_LEGACY_FALLBACK" = 1 ] && apply_legacy || { log "manifest mode failed and legacy fallback is disabled"; exit 1; }
     fi
-
-    if [ "$manifest_ok" != "1" ]; then
-        if [ "$ALLOW_LEGACY_FALLBACK" = "1" ]; then
-            log "falling back to legacy env-driven mode"
-            apply_legacy
-        else
-            log "manifest mode failed and legacy fallback is disabled"
-            exit 1
-        fi
-    fi
-
-    log "reloading dnsmasq"
     /etc/init.d/dnsmasq restart
     log "done"
 }

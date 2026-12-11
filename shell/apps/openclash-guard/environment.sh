@@ -3,224 +3,108 @@
 # Prefix: guard_env_
 set -eu
 
-_GUARD_OC_INSTALLED=0
-_GUARD_OC_ENABLED=0
-_GUARD_OC_RUNNING=0
-_GUARD_OC_HEALTHY=0
-_GUARD_DNS_BACKEND=none
-_GUARD_DNS_MSQ_ENABLED=0
-_GUARD_DNS_MSQ_RUNNING=0
-_GUARD_DNS_AGH_ENABLED=0
-_GUARD_DNS_AGH_RUNNING=0
-_GUARD_DNS_DOMAIN_SET=unavailable
-_GUARD_NET_IPV6=0
-_GUARD_NET_DIRECT_REGION=
-_GUARD_PROXY_HEALTHY=0
-_GUARD_PROXY_REGION=
-_GUARD_GAME_CLIENTS=0
-_GUARD_GAME_CLIENT_ITEMS=
-_GUARD_GAME_BLANKET=0
-_GUARD_NFT_AVAILABLE=0
-_GUARD_DEPENDENCY_FAILURE=0
+_GUARD_OC_INSTALLED=0; _GUARD_OC_ENABLED=0; _GUARD_OC_RUNNING=0; _GUARD_OC_HEALTHY=0
+_GUARD_DNS_BACKEND=none; _GUARD_DNS_MSQ_ENABLED=0; _GUARD_DNS_MSQ_RUNNING=0
+_GUARD_DNS_AGH_ENABLED=0; _GUARD_DNS_AGH_RUNNING=0; _GUARD_DNS_DOMAIN_SET=unavailable
+_GUARD_NET_IPV6=0; _GUARD_NET_DIRECT_REGION=; _GUARD_PROXY_HEALTHY=0; _GUARD_PROXY_REGION=
+_GUARD_GAME_CLIENTS=0; _GUARD_GAME_CLIENT_ITEMS=; _GUARD_GAME_BLANKET=0
+_GUARD_NFT_AVAILABLE=0; _GUARD_DEPENDENCY_FAILURE=0
 
 _guard_env_dependency_failed() {
-    _guard_ed_service=${GUARD_SERVICE_ID:-}
-    _guard_ed_file=${GUARD_DEPENDENCY_STATUS_FILE:-}
-    [ -n "$_guard_ed_service" ] && [ -f "$_guard_ed_file" ] || return 1
-    _guard_ed_deps=$(json_keys "$_guard_ed_file" "services.$_guard_ed_service.dependencies" 2>/dev/null) || return 1
-    for _guard_ed_dep in $_guard_ed_deps
-    do
-        _guard_ed_required=$(json_get "$_guard_ed_file" "services.$_guard_ed_service.dependencies.$_guard_ed_dep.required" 2>/dev/null) || _guard_ed_required=true
-        [ "$_guard_ed_required" = true ] || continue
-        _guard_ed_healthy=$(json_get "$_guard_ed_file" "services.$_guard_ed_service.dependencies.$_guard_ed_dep.healthy" 2>/dev/null) || _guard_ed_healthy=unknown
-        _guard_ed_compatible=$(json_get "$_guard_ed_file" "services.$_guard_ed_service.dependencies.$_guard_ed_dep.routeCompatible" 2>/dev/null) || _guard_ed_compatible=true
-        if [ "$_guard_ed_healthy" = false ] || [ "$_guard_ed_compatible" = false ]; then
-            return 0
-        fi
+    _ged_svc=${GUARD_SERVICE_ID:-}; _ged_file=${GUARD_DEPENDENCY_STATUS_FILE:-}
+    [ -n "$_ged_svc" ] && [ -f "$_ged_file" ] || return 1
+    _ged_deps=$(json_keys "$_ged_file" "services.$_ged_svc.dependencies" 2>/dev/null) || return 1
+    for _ged_d in $_ged_deps; do
+        _ged_req=$(json_get "$_ged_file" "services.$_ged_svc.dependencies.$_ged_d.required" 2>/dev/null) || _ged_req=true
+        [ "$_ged_req" = true ] || continue
+        _ged_h=$(json_get "$_ged_file" "services.$_ged_svc.dependencies.$_ged_d.healthy" 2>/dev/null) || _ged_h=unknown
+        _ged_c=$(json_get "$_ged_file" "services.$_ged_svc.dependencies.$_ged_d.routeCompatible" 2>/dev/null) || _ged_c=true
+        { [ "$_ged_h" = false ] || [ "$_ged_c" = false ]; } && return 0
     done
     return 1
 }
 
-_guard_env_json_bool() {
-    if [ "$1" = 1 ]; then
-        printf 'true'
-    else
-        printf 'false'
-    fi
+_guard_env_json_bool() { [ "$1" = 1 ] && printf 'true' || printf 'false'; }
+
+_guard_json_esc_into() {
+    case ${2-} in
+        *[!A-Za-z0-9_./:@+=,-]*)
+            if command -v json_escape >/dev/null 2>&1; then _gje_q=$(json_escape "$2"); _gje_q=${_gje_q#\"}; _gje_q=${_gje_q%\"}; eval "$1=\$_gje_q"
+            else _gje_q=$(_guard_env_json_string "$2"); eval "$1=\$_gje_q"; fi
+            ;;
+        *) eval "$1=\${2-}" ;;
+    esac
 }
 
 _guard_env_json_string() {
-    printf '%s' "$1" | awk '
-        BEGIN { ORS = "" }
-        {
-            gsub(/\\/, "\\\\")
-            gsub(/"/, "\\\"")
-            gsub(/\t/, "\\t")
-            print
-        }
-    '
+    case ${1-} in *[!A-Za-z0-9_./:@+=,-]*) ;; *) printf '%s' "${1-}"; return 0 ;; esac
+    printf '%s' "$1" | awk 'BEGIN{ORS=""}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");gsub(/\t/,"\\t");print}'
 }
 
 _guard_env_oc_probe_healthy() {
     case ${GUARD_OPENCLASH_HEALTHY:-} in
-        1|true|TRUE|yes|YES|on|ON)
-            return 0
-            ;;
-        0|false|FALSE|no|NO|off|OFF)
-            return 1
-            ;;
+        1|true|TRUE|yes|YES|on|ON) return 0 ;;
+        0|false|FALSE|no|NO|off|OFF) return 1 ;;
     esac
-    _guard_env_pidf=${GUARD_OPENCLASH_PID_FILE:-/tmp/etc/openclash/clash.pid}
-    if [ -f "$_guard_env_pidf" ]; then
-        _guard_env_pid=$(cat "$_guard_env_pidf" 2>/dev/null) || _guard_env_pid=
-        case $_guard_env_pid in
-            ''|*[!0-9]*)
-                ;;
-            *)
-                if kill -0 "$_guard_env_pid" 2>/dev/null; then
-                    return 0
-                fi
-                ;;
-        esac
+    _gep_pidf=${GUARD_OPENCLASH_PID_FILE:-/tmp/etc/openclash/clash.pid}
+    if [ -f "$_gep_pidf" ]; then
+        _gep_pid=$(cat "$_gep_pidf" 2>/dev/null) || _gep_pid=
+        case $_gep_pid in ''|*[!0-9]*) ;; *) kill -0 "$_gep_pid" 2>/dev/null && return 0 ;; esac
     fi
-    for _guard_env_if in ${GUARD_OPENCLASH_TUN_IFACES:-utun Meta tun0 utun0}
-    do
-        if [ -e "/sys/class/net/$_guard_env_if" ]; then
-            return 0
-        fi
-    done
+    for _gep_if in ${GUARD_OPENCLASH_TUN_IFACES:-utun Meta utun0}; do [ -e "/sys/class/net/$_gep_if" ] && return 0; done
     return 1
-}
-
-_guard_env_ipv6() {
-    case ${GUARD_IPV6:-} in
-        1|true|TRUE|yes|YES|on|ON)
-            printf '1\n'
-            return 0
-            ;;
-        0|false|FALSE|no|NO|off|OFF)
-            printf '0\n'
-            return 0
-            ;;
-    esac
-    if [ -s /proc/net/if_inet6 ]; then
-        printf '1\n'
-        return 0
-    fi
-    printf '0\n'
 }
 
 _guard_env_proxy_healthy() {
     case ${GUARD_PROXY_HEALTHY:-} in
-        1|true|TRUE|yes|YES|on|ON)
-            printf '1\n'
-            return 0
-            ;;
-        0|false|FALSE|no|NO|off|OFF)
-            printf '0\n'
-            return 0
-            ;;
+        1|true|TRUE|yes|YES|on|ON) printf '1\n'; return 0 ;;
+        0|false|FALSE|no|NO|off|OFF) printf '0\n'; return 0 ;;
     esac
-    if [ "$_GUARD_OC_HEALTHY" = 1 ]; then
-        printf '1\n'
-    else
-        printf '0\n'
-    fi
-}
-
-_guard_env_load_clients() {
-    _GUARD_GAME_CLIENTS=0
-    _GUARD_GAME_CLIENT_ITEMS=
-    if ! command -v uci >/dev/null 2>&1; then
-        return 0
-    fi
-    _guard_env_nl='
-'
-    _guard_env_items=$(uci -d "$_guard_env_nl" -q get openclash_guard.udp.src_ip 2>/dev/null) || _guard_env_items=
-    for _guard_env_item in $_guard_env_items
-    do
-        [ -n "$_guard_env_item" ] || continue
-        _GUARD_GAME_CLIENTS=$((_GUARD_GAME_CLIENTS + 1))
-        if [ -z "$_GUARD_GAME_CLIENT_ITEMS" ]; then
-            _GUARD_GAME_CLIENT_ITEMS=$_guard_env_item
-        else
-            _GUARD_GAME_CLIENT_ITEMS="$_GUARD_GAME_CLIENT_ITEMS $_guard_env_item"
-        fi
-    done
-}
-
-_guard_env_json_items() {
-    printf '['
-    _guard_env_ji_first=1
-    for _guard_env_ji in $_GUARD_GAME_CLIENT_ITEMS
-    do
-        [ -n "$_guard_env_ji" ] || continue
-        if [ "$_guard_env_ji_first" = 1 ]; then
-            _guard_env_ji_first=0
-        else
-            printf ','
-        fi
-        printf '"%s"' "$(_guard_env_json_string "$_guard_env_ji")"
-    done
-    printf ']'
+    [ "$_GUARD_OC_HEALTHY" = 1 ] && printf '1\n' || printf '0\n'
 }
 
 guard_env_detect() {
-    _GUARD_OC_INSTALLED=0
-    _GUARD_OC_ENABLED=0
-    _GUARD_OC_RUNNING=0
-    _GUARD_OC_HEALTHY=0
+    _GUARD_OC_INSTALLED=0; _GUARD_OC_ENABLED=0; _GUARD_OC_RUNNING=0; _GUARD_OC_HEALTHY=0
     if svc_exists openclash; then
         _GUARD_OC_INSTALLED=1
-        if svc_enabled openclash; then
-            _GUARD_OC_ENABLED=1
-        fi
-        if svc_running openclash; then
-            _GUARD_OC_RUNNING=1
-        fi
+        svc_enabled openclash && _GUARD_OC_ENABLED=1
+        svc_running openclash && _GUARD_OC_RUNNING=1
     fi
-    if [ "$_GUARD_OC_RUNNING" = 1 ] && _guard_env_oc_probe_healthy; then
-        _GUARD_OC_HEALTHY=1
-    fi
+    [ "$_GUARD_OC_RUNNING" = 1 ] && _guard_env_oc_probe_healthy && _GUARD_OC_HEALTHY=1
     guard_dns_detect
-    _GUARD_NET_IPV6=$(_guard_env_ipv6)
-    if [ -n "${GUARD_DIRECT_REGION:-}" ]; then
-        _GUARD_NET_DIRECT_REGION=$GUARD_DIRECT_REGION
-    else
-        _GUARD_NET_DIRECT_REGION=$(guard_geo_cached_country direct 2>/dev/null) || _GUARD_NET_DIRECT_REGION=
-    fi
-    _GUARD_PROXY_HEALTHY=$(_guard_env_proxy_healthy)
-    if [ -n "${GUARD_PROXY_REGION:-}" ]; then
-        _GUARD_PROXY_REGION=$GUARD_PROXY_REGION
-    elif [ -n "${GUARD_GEO_ROUTE:-}" ]; then
-        _GUARD_PROXY_REGION=$(guard_geo_cached_country route "$GUARD_GEO_ROUTE" 2>/dev/null) || _GUARD_PROXY_REGION=
-    else
-        _GUARD_PROXY_REGION=
-    fi
-    _guard_env_load_clients
-    _GUARD_GAME_BLANKET=0
+    case ${GUARD_IPV6:-} in
+        1|true|TRUE|yes|YES|on|ON) _GUARD_NET_IPV6=1 ;;
+        0|false|FALSE|no|NO|off|OFF) _GUARD_NET_IPV6=0 ;;
+        *) [ -s /proc/net/if_inet6 ] && _GUARD_NET_IPV6=1 || _GUARD_NET_IPV6=0 ;;
+    esac
+    if [ -n "${GUARD_DIRECT_REGION:-}" ]; then _GUARD_NET_DIRECT_REGION=$GUARD_DIRECT_REGION
+    else _GUARD_NET_DIRECT_REGION=$(guard_geo_cached_country direct 2>/dev/null) || _GUARD_NET_DIRECT_REGION=; fi
+    case ${GUARD_PROXY_HEALTHY:-} in
+        1|true|TRUE|yes|YES|on|ON) _GUARD_PROXY_HEALTHY=1 ;;
+        0|false|FALSE|no|NO|off|OFF) _GUARD_PROXY_HEALTHY=0 ;;
+        *) _GUARD_PROXY_HEALTHY=$_GUARD_OC_HEALTHY ;;
+    esac
+    if [ -n "${GUARD_PROXY_REGION:-}" ]; then _GUARD_PROXY_REGION=$GUARD_PROXY_REGION
+    elif [ -n "${GUARD_GEO_ROUTE:-}" ]; then _GUARD_PROXY_REGION=$(guard_geo_cached_country route "$GUARD_GEO_ROUTE" 2>/dev/null) || _GUARD_PROXY_REGION=
+    else _GUARD_PROXY_REGION=; fi
+    _GUARD_GAME_CLIENTS=0; _GUARD_GAME_CLIENT_ITEMS=; _GUARD_GAME_BLANKET=0
     if command -v uci >/dev/null 2>&1; then
+        command -v uci_preload >/dev/null 2>&1 && uci_preload openclash_guard || true
+        _ge_items=$(uci_get_list openclash_guard.udp.src_ip 2>/dev/null) || _ge_items=
+        for _ge_i in $_ge_items; do
+            [ -n "$_ge_i" ] || continue
+            _GUARD_GAME_CLIENTS=$((_GUARD_GAME_CLIENTS + 1))
+            _GUARD_GAME_CLIENT_ITEMS=${_GUARD_GAME_CLIENT_ITEMS:+${_GUARD_GAME_CLIENT_ITEMS} }$_ge_i
+        done
         _GUARD_GAME_BLANKET=$(uci_get_bool openclash_guard.udp.blanket_udp_bypass 0 2>/dev/null) || _GUARD_GAME_BLANKET=0
     fi
     case ${GUARD_GAMING_BLANKET:-} in
-        1|true|TRUE|yes|YES|on|ON)
-            _GUARD_GAME_BLANKET=1
-            ;;
-        0|false|FALSE|no|NO|off|OFF)
-            _GUARD_GAME_BLANKET=0
-            ;;
+        1|true|TRUE|yes|YES|on|ON) _GUARD_GAME_BLANKET=1 ;;
+        0|false|FALSE|no|NO|off|OFF) _GUARD_GAME_BLANKET=0 ;;
     esac
-    _GUARD_NFT_AVAILABLE=0
-    if command -v nft >/dev/null 2>&1; then
-        _GUARD_NFT_AVAILABLE=1
-    fi
-    case ${GUARD_DEPENDENCY_FAILED:-} in
-        1|true|TRUE|yes|YES|on|ON) _GUARD_DEPENDENCY_FAILURE=1 ;;
-        *) _GUARD_DEPENDENCY_FAILURE=0 ;;
-    esac
-    if _guard_env_dependency_failed; then
-        _GUARD_DEPENDENCY_FAILURE=1
-    fi
+    command -v nft >/dev/null 2>&1 && _GUARD_NFT_AVAILABLE=1 || _GUARD_NFT_AVAILABLE=0
+    case ${GUARD_DEPENDENCY_FAILED:-} in 1|true|TRUE|yes|YES|on|ON) _GUARD_DEPENDENCY_FAILURE=1 ;; *) _GUARD_DEPENDENCY_FAILURE=0 ;; esac
+    _guard_env_dependency_failed && _GUARD_DEPENDENCY_FAILURE=1 || true
 }
 
 guard_env_get() {
@@ -247,42 +131,37 @@ guard_env_get() {
         gaming.blanketUdpBypassDetected) printf '%s\n' "$_GUARD_GAME_BLANKET" ;;
         nft.available) printf '%s\n' "$_GUARD_NFT_AVAILABLE" ;;
         dependency.requiredFailure) printf '%s\n' "$_GUARD_DEPENDENCY_FAILURE" ;;
-        *)
-            printf '%s\n' "guard_env_get: unknown key: ${1:-}" >&2
-            return 2
-            ;;
+        *) printf '%s\n' "guard_env_get: unknown key: ${1:-}" >&2; return 2 ;;
     esac
 }
 
 guard_env_json() {
-    printf '{'
-    printf '"dependency":{"requiredFailure":%s},' \
-        "$(_guard_env_json_bool "$_GUARD_DEPENDENCY_FAILURE")"
-    printf '"openclash":{"installed":%s,"enabled":%s,"running":%s,"healthy":%s},' \
-        "$(_guard_env_json_bool "$_GUARD_OC_INSTALLED")" \
-        "$(_guard_env_json_bool "$_GUARD_OC_ENABLED")" \
-        "$(_guard_env_json_bool "$_GUARD_OC_RUNNING")" \
-        "$(_guard_env_json_bool "$_GUARD_OC_HEALTHY")"
-    printf '"dns":{"backend":"%s","dnsmasqEnabled":%s,"dnsmasqRunning":%s,"adguardhomeEnabled":%s,"adguardhomeRunning":%s,"domainSetBackend":"%s"},' \
-        "$(_guard_env_json_string "$_GUARD_DNS_BACKEND")" \
-        "$(_guard_env_json_bool "$_GUARD_DNS_MSQ_ENABLED")" \
-        "$(_guard_env_json_bool "$_GUARD_DNS_MSQ_RUNNING")" \
-        "$(_guard_env_json_bool "$_GUARD_DNS_AGH_ENABLED")" \
-        "$(_guard_env_json_bool "$_GUARD_DNS_AGH_RUNNING")" \
-        "$(_guard_env_json_string "$_GUARD_DNS_DOMAIN_SET")"
-    printf '"network":{"ipv6":%s,"directRegion":"%s","directRegionReason":"%s"},' \
-        "$(_guard_env_json_bool "$_GUARD_NET_IPV6")" \
-        "$(_guard_env_json_string "$_GUARD_NET_DIRECT_REGION")" \
-        "$(_guard_env_json_string "${_GUARD_PREFLIGHT_DIRECT_REASON:-}")"
-    printf '"proxy":{"healthy":%s,"region":"%s","regionReason":"%s","route":"%s"},' \
-        "$(_guard_env_json_bool "$_GUARD_PROXY_HEALTHY")" \
-        "$(_guard_env_json_string "$_GUARD_PROXY_REGION")" \
-        "$(_guard_env_json_string "${_GUARD_PREFLIGHT_PROXY_REASON:-}")" \
-        "$(_guard_env_json_string "${_GUARD_GEO_ROUTE:-}")"
-    printf '"gaming":{"clients":{"count":%s,"items":%s},"blanketUdpBypassDetected":%s},' \
-        "$_GUARD_GAME_CLIENTS" \
-        "$(_guard_env_json_items)" \
-        "$(_guard_env_json_bool "$_GUARD_GAME_BLANKET")"
-    printf '"nft":{"available":%s}' "$(_guard_env_json_bool "$_GUARD_NFT_AVAILABLE")"
-    printf '}\n'
+    [ "$_GUARD_DEPENDENCY_FAILURE" = 1 ] && _b_df=true || _b_df=false
+    [ "$_GUARD_OC_INSTALLED" = 1 ] && _b_oi=true || _b_oi=false
+    [ "$_GUARD_OC_ENABLED" = 1 ] && _b_oe=true || _b_oe=false
+    [ "$_GUARD_OC_RUNNING" = 1 ] && _b_or=true || _b_or=false
+    [ "$_GUARD_OC_HEALTHY" = 1 ] && _b_oh=true || _b_oh=false
+    [ "$_GUARD_DNS_MSQ_ENABLED" = 1 ] && _b_dme=true || _b_dme=false
+    [ "$_GUARD_DNS_MSQ_RUNNING" = 1 ] && _b_dmr=true || _b_dmr=false
+    [ "$_GUARD_DNS_AGH_ENABLED" = 1 ] && _b_dae=true || _b_dae=false
+    [ "$_GUARD_DNS_AGH_RUNNING" = 1 ] && _b_dar=true || _b_dar=false
+    [ "$_GUARD_NET_IPV6" = 1 ] && _b_v6=true || _b_v6=false
+    [ "$_GUARD_PROXY_HEALTHY" = 1 ] && _b_ph=true || _b_ph=false
+    [ "$_GUARD_GAME_BLANKET" = 1 ] && _b_gb=true || _b_gb=false
+    [ "$_GUARD_NFT_AVAILABLE" = 1 ] && _b_na=true || _b_na=false
+    _guard_json_esc_into _s_dbe "$_GUARD_DNS_BACKEND"; _guard_json_esc_into _s_dds "$_GUARD_DNS_DOMAIN_SET"
+    _guard_json_esc_into _s_ndr "$_GUARD_NET_DIRECT_REGION"; _guard_json_esc_into _s_ndrr "${_GUARD_PREFLIGHT_DIRECT_REASON:-}"
+    _guard_json_esc_into _s_pr "$_GUARD_PROXY_REGION"; _guard_json_esc_into _s_prr "${_GUARD_PREFLIGHT_PROXY_REASON:-}"
+    _guard_json_esc_into _s_prt "${_GUARD_GEO_ROUTE:-}"
+    _ji_arr='['; _ji_f=1
+    for _ji in $_GUARD_GAME_CLIENT_ITEMS; do
+        [ -n "$_ji" ] || continue
+        _guard_json_esc_into _ji_e "$_ji"
+        [ "$_ji_f" = 1 ] && _ji_f=0 || _ji_arr="${_ji_arr},"
+        _ji_arr="${_ji_arr}\"${_ji_e}\""
+    done
+    _ji_arr="${_ji_arr}]"
+    printf '{"dependency":{"requiredFailure":%s},"openclash":{"installed":%s,"enabled":%s,"running":%s,"healthy":%s},"dns":{"backend":"%s","dnsmasqEnabled":%s,"dnsmasqRunning":%s,"adguardhomeEnabled":%s,"adguardhomeRunning":%s,"domainSetBackend":"%s"},"network":{"ipv6":%s,"directRegion":"%s","directRegionReason":"%s"},"proxy":{"healthy":%s,"region":"%s","regionReason":"%s","route":"%s"},"gaming":{"clients":{"count":%s,"items":%s},"blanketUdpBypassDetected":%s},"nft":{"available":%s}}\n' \
+        "$_b_df" "$_b_oi" "$_b_oe" "$_b_or" "$_b_oh" "$_s_dbe" "$_b_dme" "$_b_dmr" "$_b_dae" "$_b_dar" "$_s_dds" \
+        "$_b_v6" "$_s_ndr" "$_s_ndrr" "$_b_ph" "$_s_pr" "$_s_prr" "$_s_prt" "$_GUARD_GAME_CLIENTS" "$_ji_arr" "$_b_gb" "$_b_na"
 }

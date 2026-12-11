@@ -2,22 +2,16 @@
 # Download profiles or install, inspect, and uninstall the verified Guard bundle.
 set -eu
 
-PROFILE="ai-balanced"
-TARGET=""
-INSTALL=0
-HEALTH_CHECK=0
-UNINSTALL=0
-ASSUME_YES=0
-PURGE_RULES=0
-SOURCE="auto"
-BASE_URL=""
-PROFILE_MODE=0
+PROFILE="ai-balanced" TARGET="" INSTALL=0 HEALTH_CHECK=0 UNINSTALL=0 ASSUME_YES=0 PURGE_RULES=0 SOURCE="auto" BASE_URL="" PROFILE_MODE=0
 # BEGIN GENERATED DISTRIBUTION SOURCES
-SOURCE_CDN_BASE="https://cdn.jsdelivr.net/gh/mythic3011/rules@main"
-SOURCE_GITHUB_RAW_BASE="https://raw.githubusercontent.com/mythic3011/rules/refs/heads/main"
-SOURCE_GUARD_PATH="dist/openclash-guard.sh"
-SOURCE_GUARD_MANIFEST="dist/manifest.json"
-SOURCE_GUARD_CHECKSUM="dist/openclash-guard.sha256"
+SOURCE_CDN_BASE='https://cdn.jsdelivr.net/gh/mythic3011/rules@main'
+SOURCE_GITHUB_RAW_BASE='https://raw.githubusercontent.com/mythic3011/rules/refs/heads/main'
+SOURCE_GUARD_PATH='dist/openclash-guard.sh'
+SOURCE_GUARD_MANIFEST='dist/manifest.json'
+SOURCE_GUARD_CHECKSUM='dist/openclash-guard.sha256'
+SOURCE_GUARD_SIGNATURE='dist/openclash-guard.sh.sig'
+SOURCE_GUARD_PUBLIC_KEY='untrusted comment: rules release signing 2026-11-23
+RWQY0Y5Xcgo1nqOGFWAAHLjWO0g/usQsB6rM688U3OwARuDL40183UBF'
 # END GENERATED DISTRIBUTION SOURCES
 
 usage() {
@@ -26,22 +20,7 @@ Usage: install.sh [--source auto|github-raw|jsdelivr] [--base-url URL] [--output
        install.sh --profile ID [--source auto|github-raw|jsdelivr] [--base-url URL] [--output PATH | --install]
        install.sh --health-check
        install.sh --uninstall [--yes] [--purge-rules]
-
-Profiles:
-  ai-balanced   recommended relaxed Mihomo/OpenClash profile
-  ai-strict     fail-closed Mihomo/OpenClash profile
-
-Default behavior prints the generated OpenClash Guard URL only.
-The default --install flow installs the verified standalone Guard bundle.
---install prompts before provisioning; pass --yes for unattended installation.
---health-check verifies the installed Guard service, hooks, and configuration.
---uninstall removes Guard-owned runtime files; staged rule data is preserved unless --purge-rules is passed.
---output PATH downloads to an explicit path.
---install downloads to /etc/openclash/config/mythic3011-<profile>.yaml.
-For profile downloads, --profile selects the legacy published YAML flow.
---source selects the configured distribution source; auto tries Raw GitHub then CDN.
---base-url overrides the selected source URL base.
-It does not change the active OpenClash profile or restart the service.
+Profiles: ai-balanced (default relaxed) | ai-strict (fail-closed)
 EOF
 }
 
@@ -61,56 +40,35 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-action_count=$((INSTALL + HEALTH_CHECK + UNINSTALL))
-if [ "$action_count" -gt 1 ]; then
-  echo "--install, --health-check, and --uninstall are mutually exclusive" >&2
-  exit 2
-fi
-if [ "$PURGE_RULES" -eq 1 ] && [ "$UNINSTALL" -ne 1 ]; then
-  echo "--purge-rules requires --uninstall" >&2
-  exit 2
-fi
+[ $((INSTALL + HEALTH_CHECK + UNINSTALL)) -le 1 ] || { echo "--install, --health-check, and --uninstall are mutually exclusive" >&2; exit 2; }
+[ "$PURGE_RULES" -eq 0 ] || [ "$UNINSTALL" -eq 1 ] || { echo "--purge-rules requires --uninstall" >&2; exit 2; }
 if { [ "$HEALTH_CHECK" -eq 1 ] || [ "$UNINSTALL" -eq 1 ]; } && [ "$PROFILE_MODE" -eq 1 ]; then
-  echo "--profile cannot be combined with Guard lifecycle operations" >&2
-  exit 2
+  echo "--profile cannot be combined with Guard lifecycle operations" >&2; exit 2
 fi
 
 if [ "$HEALTH_CHECK" -eq 1 ] || [ "$UNINSTALL" -eq 1 ]; then
   GUARD_BIN=${OPENCLASH_GUARD_BIN:-/usr/bin/openclash-guard}
-  if [ ! -x "$GUARD_BIN" ]; then
-    echo "installed OpenClash Guard not found: $GUARD_BIN" >&2
-    exit 1
-  fi
-  if [ "$HEALTH_CHECK" -eq 1 ]; then
-    exec "$GUARD_BIN" health-check
-  fi
-  if [ "$ASSUME_YES" -eq 1 ] && [ "$PURGE_RULES" -eq 1 ]; then
-    exec "$GUARD_BIN" uninstall --yes --purge-rules
-  elif [ "$ASSUME_YES" -eq 1 ]; then
-    exec "$GUARD_BIN" uninstall --yes
-  elif [ "$PURGE_RULES" -eq 1 ]; then
-    exec "$GUARD_BIN" uninstall --purge-rules
-  else
-    exec "$GUARD_BIN" uninstall
-  fi
+  [ -x "$GUARD_BIN" ] || { echo "installed OpenClash Guard not found: $GUARD_BIN" >&2; exit 1; }
+  [ "$HEALTH_CHECK" -eq 1 ] && exec "$GUARD_BIN" health-check
+  set -- uninstall
+  [ "$ASSUME_YES" -eq 1 ] && set -- "$@" --yes
+  [ "$PURGE_RULES" -eq 1 ] && set -- "$@" --purge-rules
+  exec "$GUARD_BIN" "$@"
 fi
 
 if [ "$PROFILE_MODE" -eq 1 ]; then
-case "$PROFILE" in
-  ai-balanced) PATH_PART="cfg/yaml/Custom_Clash_AI.yaml" ;;
-  ai-strict) PATH_PART="cfg/yaml/Custom_Clash_AI_Strict.yaml" ;;
-  *) echo "unsupported OpenClash profile: $PROFILE" >&2; exit 2 ;;
-esac
-else
-  PATH_PART="$SOURCE_GUARD_PATH"
-fi
+  case "$PROFILE" in
+    ai-balanced) PATH_PART="cfg/yaml/Custom_Clash_AI.yaml" ;;
+    ai-strict) PATH_PART="cfg/yaml/Custom_Clash_AI_Strict.yaml" ;;
+    *) echo "unsupported OpenClash profile: $PROFILE" >&2; exit 2 ;;
+  esac
+else PATH_PART="$SOURCE_GUARD_PATH"; fi
 
 source_base() {
-  case "$1" in
-    jsdelivr) printf '%s\n' "$SOURCE_CDN_BASE" ;;
-    github-raw) printf '%s\n' "$SOURCE_GITHUB_RAW_BASE" ;;
-    *) return 1 ;;
-  esac
+  if [ "$1" = override ]; then printf '%s\n' "${BASE_URL%/}"
+  elif [ "$1" = jsdelivr ]; then printf '%s\n' "$SOURCE_CDN_BASE"
+  elif [ "$1" = github-raw ]; then printf '%s\n' "$SOURCE_GITHUB_RAW_BASE"
+  else return 1; fi
 }
 
 case "$SOURCE" in
@@ -120,106 +78,67 @@ case "$SOURCE" in
 esac
 
 if [ -n "$BASE_URL" ]; then
+  case "$BASE_URL" in https://*@*|https://*..*) echo "Invalid --base-url: $BASE_URL" >&2; exit 1 ;; https://*) ;; *) echo "Invalid --base-url (must use https://): $BASE_URL" >&2; exit 1 ;; esac
+  printf '%s' "$BASE_URL" | LC_ALL=C grep -q '[[:space:][:cntrl:]]' && { echo "Invalid --base-url (whitespace/control characters not allowed)" >&2; exit 1; }
   SOURCES="override"
 fi
 
-source_url() {
-  if [ "$1" = override ]; then
-    printf '%s/%s\n' "${BASE_URL%/}" "$PATH_PART"
-  else
-    printf '%s/%s\n' "$(source_base "$1")" "$PATH_PART"
-  fi
-}
-
 fetch_url() {
-  if command -v curl >/dev/null 2>&1; then
-    curl -fL --retry 2 -o "$2" "$1"
-  elif command -v wget >/dev/null 2>&1; then
-    wget -O "$2" "$1"
-  else
-    echo "curl or wget is required" >&2
-    return 1
-  fi
+  case "$1" in https://*) ;; *) echo "Refusing non-HTTPS URL: $1" >&2; return 1 ;; esac
+  if command -v curl >/dev/null 2>&1; then curl -fL --retry 2 --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 --max-redirs 3 -o "$2" -- "$1"
+  elif command -v wget >/dev/null 2>&1; then wget --help 2>&1 | grep -q -- '--https-only' && wget --https-only --secure-protocol=TLSv1_2 --max-redirect=3 --timeout=30 -O "$2" -- "$1" || wget -O "$2" -- "$1"
+  else echo "curl or wget is required" >&2; return 1; fi
 }
 
 sha256_file() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{print $1}'
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" | awk '{print $1}'
-  elif command -v openssl >/dev/null 2>&1; then
-    openssl dgst -sha256 "$1" | awk '{print $NF}'
-  else
-    echo "sha256sum, shasum, or openssl is required" >&2
-    return 1
-  fi
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 "$1" | awk '{print $NF}'
+  else echo "sha256sum, shasum, or openssl is required" >&2; return 1; fi
 }
 
-URL="$(source_url "${SOURCES%% *}")"
-
-if [ "$INSTALL" -eq 1 ] && [ "$PROFILE_MODE" -eq 1 ]; then
-  TARGET="/etc/openclash/config/mythic3011-${PROFILE}.yaml"
-elif [ "$INSTALL" -eq 1 ]; then
-  TARGET="/usr/bin/openclash-guard"
-fi
-
-if [ -z "$TARGET" ]; then
-  printf '%s\n' "$URL"
-  exit 0
-fi
+if [ "$INSTALL" -eq 1 ] && [ "$PROFILE_MODE" -eq 1 ]; then TARGET="/etc/openclash/config/mythic3011-${PROFILE}.yaml"
+elif [ "$INSTALL" -eq 1 ]; then TARGET="/usr/bin/openclash-guard"; fi
+[ -n "$TARGET" ] || { printf '%s/%s\n' "$(source_base "${SOURCES%% *}")" "$PATH_PART"; exit 0; }
 
 mkdir -p "$(dirname "$TARGET")"
-TMP="${TARGET}.tmp.$$"
-trap 'rm -f "$TMP" "$TMP.manifest" "$TMP.sha256"' EXIT INT TERM
+WORK=$(mktemp -d "$(dirname "$TARGET")/.guard-download.XXXXXX")
+TMP="$WORK/bundle"
+trap 'rm -rf "$WORK"' EXIT
+trap 'exit 1' INT TERM
+if [ "$PROFILE_MODE" -eq 0 ]; then
+  command -v usign >/dev/null 2>&1 || { echo "usign is required for release verification" >&2; exit 1; }
+  printf '%s\n' "$SOURCE_GUARD_PUBLIC_KEY" > "$WORK/release.pub"
+fi
 
 downloaded=0
 for source in $SOURCES; do
-  URL="$(source_url "$source")"
-  if ! fetch_url "$URL" "$TMP" || [ ! -s "$TMP" ]; then
-    continue
-  fi
+  base="$(source_base "$source")"
+  fetch_url "$base/$PATH_PART" "$TMP" && [ -s "$TMP" ] || continue
   if [ "$PROFILE_MODE" -eq 0 ]; then
-    if [ -n "$BASE_URL" ]; then
-      base="${BASE_URL%/}"
-    else
-      base="$(source_base "$source")"
-    fi
-    if ! fetch_url "$base/$SOURCE_GUARD_CHECKSUM" "$TMP.sha256" || [ ! -s "$TMP.sha256" ]; then
-      continue
-    fi
-    if ! fetch_url "$base/$SOURCE_GUARD_MANIFEST" "$TMP.manifest" || [ ! -s "$TMP.manifest" ]; then
-      continue
-    fi
-    expected_sha="$(awk 'NF {print $1; exit}' "$TMP.sha256")"
-    actual_sha="$(sha256_file "$TMP")" || continue
-    [ "$actual_sha" = "$expected_sha" ] || continue
-    manifest_sha="$(sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([0-9a-fA-F]*\)".*/\1/p' "$TMP.manifest" | head -n 1)"
-    [ "$manifest_sha" = "$actual_sha" ] || continue
-    [ "$(awk 'NR==1 {print substr($0,1,2)}' "$TMP")" = '#!' ] || continue
-    [ "$(awk '/^#!\/bin\/sh$/ {count++} END {print count+0}' "$TMP")" -eq 1 ] || continue
-    [ "$(awk '/^main \"\$@\"$/ {count++} END {print count+0}' "$TMP")" -eq 1 ] || continue
-    /bin/sh -n "$TMP" || continue
+    fetch_url "$base/$SOURCE_GUARD_CHECKSUM" "$TMP.sha256" && [ -s "$TMP.sha256" ] || continue
+    fetch_url "$base/$SOURCE_GUARD_MANIFEST" "$TMP.manifest" && [ -s "$TMP.manifest" ] || continue
+    fetch_url "$base/$SOURCE_GUARD_SIGNATURE" "$WORK/bundle.sig" && usign -V -q -m "$TMP" -p "$WORK/release.pub" -x "$WORK/bundle.sig" || continue
+    expected_sha="$(awk 'NF{print $1;exit}' "$TMP.sha256")"
+    actual_sha="$(sha256_file "$TMP")" && [ "${#actual_sha}" -eq 64 ] && [ "$actual_sha" = "$expected_sha" ] || continue
+    manifest_sha="$(sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([0-9a-fA-F]*\)".*/\1/p' "$TMP.manifest" | head -n 1 | tr 'A-F' 'a-f')"
+    [ "${#manifest_sha}" -eq 64 ] && [ "$manifest_sha" = "$actual_sha" ] || continue
+    awk 'NR==1 && substr($0,1,2)!="#!"{bad=1} /^#!\/bin\/sh$/{sb++} /^main "\$@"$/{mp++} END{exit (bad||sb!=1||mp!=1)}' "$TMP" && /bin/sh -n "$TMP" || continue
   fi
-  downloaded=1
-  break
+  downloaded=1; break
 done
-if [ "$downloaded" -ne 1 ]; then
-  echo "all configured distribution sources failed; preserving existing target" >&2
+[ "$downloaded" -eq 1 ] || { echo "all configured distribution sources failed; preserving existing target" >&2; exit 1; }
+[ -s "$TARGET" ] && ! cp -p "$TARGET" "${TARGET}.bak" && { echo "Failed to create backup ${TARGET}.bak; aborting overwrite" >&2; exit 1; } || :
+[ "$PROFILE_MODE" -eq 0 ] && chmod 0755 "$TMP"
+if ! mv "$TMP" "$TARGET"; then
+  [ -s "${TARGET}.bak" ] && [ ! -e "$TARGET" ] && cp -p "${TARGET}.bak" "$TARGET" >/dev/null 2>&1 || true
   exit 1
 fi
-
-if [ -s "$TARGET" ]; then
-  cp -p "$TARGET" "${TARGET}.bak"
-fi
-mv "$TMP" "$TARGET"
-trap - EXIT INT TERM
-printf 'Downloaded %s -> %s\n' "$PROFILE" "$TARGET"
+rm -rf "$WORK"; trap - EXIT INT TERM
+[ "$PROFILE_MODE" -eq 1 ] && label="$PROFILE" || label="openclash-guard"
+printf 'Downloaded %s -> %s\n' "$label" "$TARGET"
 if [ "$INSTALL" -eq 1 ] && [ "$PROFILE_MODE" -eq 0 ]; then
-  if [ "$ASSUME_YES" -eq 1 ]; then
-    "$TARGET" install --yes
-  else
-    "$TARGET" install
-  fi
+  [ "$ASSUME_YES" -eq 1 ] && "$TARGET" install --yes || "$TARGET" install
 elif [ "$INSTALL" -eq 1 ]; then
   printf 'Next: select %s in OpenClash, validate it, then activate it.\n' "$TARGET"
 fi

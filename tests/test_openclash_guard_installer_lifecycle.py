@@ -4,6 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = (ROOT / "shell/apps/openclash-guard/install.sh").read_text()
+INSTALL_STATE = (ROOT / "shell/apps/openclash-guard/install-state.sh").read_text()
 MANIFEST = (ROOT / "shell/manifest.json").read_text()
 
 
@@ -20,12 +21,12 @@ class InstallerLifecycleTests(unittest.TestCase):
         self.assertIn("uci_set firewall.openclash_guard.type script", INSTALL)
         self.assertIn("uci_set firewall.openclash_guard.path \"$(_guard_install_fw4)\"", INSTALL)
         self.assertIn("uci_set firewall.openclash_guard.enabled 1", INSTALL)
-        self.assertIn("fw4 include is not registered in firewall UCI", INSTALL)
+        self.assertIn("fw4 include is not registered in firewall UCI", INSTALL_STATE)
 
     def test_openclash_supported_hook_uses_one_managed_block(self):
-        self.assertIn("/etc/openclash/custom/openclash_custom_firewall_rules.sh", INSTALL)
-        self.assertIn("# BEGIN OPENCLASH-GUARD MANAGED", INSTALL)
-        self.assertIn("# END OPENCLASH-GUARD MANAGED", INSTALL)
+        self.assertIn("/etc/openclash/custom/openclash_custom_firewall_rules.sh", INSTALL_STATE)
+        self.assertIn("# BEGIN OPENCLASH-GUARD MANAGED", INSTALL_STATE)
+        self.assertIn("# END OPENCLASH-GUARD MANAGED", INSTALL_STATE)
         body = function_body("_guard_install_wire_openclash_hook")
         self.assertIn("grep -Fxc", body)
         self.assertIn("_guard_install_oc_hook", body)

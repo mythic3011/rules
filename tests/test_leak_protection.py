@@ -38,7 +38,8 @@ class LeakProtectionTest(unittest.TestCase):
                 "DST-PORT,3478",
                 "DST-PORT,5349",
                 "DST-PORT,19302-19309",
-                "DOMAIN-KEYWORD,stun",
+                "AND,((DOMAIN-KEYWORD,stun),(NOT,((AND,((DOMAIN,puudstunnel.polyu.edu.hk),"
+                "(NETWORK,TCP),(DST-PORT,10443))))))",
             ),
         )
         self.assertNotIn("DOMAIN-KEYWORD,turn", self.guard.payload)

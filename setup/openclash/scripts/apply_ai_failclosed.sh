@@ -1,6 +1,5 @@
 #!/bin/sh
 # Fail closed for selected AI providers by blocking direct LAN forwarding.
-
 set -eu
 
 ENABLE_AI_FAILCLOSED="${ENABLE_AI_FAILCLOSED:-1}"
@@ -14,222 +13,162 @@ ENABLE_AI_FAILCLOSED_GROK="${ENABLE_AI_FAILCLOSED_GROK:-0}"
 ENABLE_AI_FAILCLOSED_POE="${ENABLE_AI_FAILCLOSED_POE:-0}"
 ENABLE_AI_FAILCLOSED_IPV6="${ENABLE_AI_FAILCLOSED_IPV6:-0}"
 DNSMASQ_RESTART="${DNSMASQ_RESTART:-1}"
-NFT_TABLE_FAMILY="${NFT_TABLE_FAMILY:-inet}"
-NFT_TABLE_NAME="${NFT_TABLE_NAME:-fw4}"
-NFT_FORWARD_CHAIN="${NFT_FORWARD_CHAIN:-forward}"
-NFT_CHAIN_NAME="${NFT_CHAIN_NAME:-rules_ai_failclosed}"
-NFT_SET_PREFIX="${NFT_SET_PREFIX:-rules_ai}"
-DNSMASQ_CONF_NAME="${DNSMASQ_CONF_NAME:-rules-ai-failclosed.conf}"
+NFT_TABLE_FAMILY="${NFT_TABLE_FAMILY:-inet}" NFT_TABLE_NAME="${NFT_TABLE_NAME:-fw4}"
+NFT_FORWARD_CHAIN="${NFT_FORWARD_CHAIN:-forward}" NFT_CHAIN_NAME="${NFT_CHAIN_NAME:-rules_ai_failclosed}"
+NFT_SET_PREFIX="${NFT_SET_PREFIX:-rules_ai}" DNSMASQ_CONF_NAME="${DNSMASQ_CONF_NAME:-rules-ai-failclosed.conf}"
+PROVIDERS="chatgpt copilot claude gemini notebooklm perplexity grok poe"
 
-log() {
-    echo "[rules-ai-failclosed] $*"
+log() { echo "[rules-ai-failclosed] $*"; }
+die() { log "$*" >&2; exit 1; }
+
+validate_inputs() {
+    case "$NFT_TABLE_FAMILY" in inet|ip|ip6) ;; *) die "invalid NFT_TABLE_FAMILY: $NFT_TABLE_FAMILY" ;; esac
+    for kv in "NFT_TABLE_NAME:$NFT_TABLE_NAME" "NFT_FORWARD_CHAIN:$NFT_FORWARD_CHAIN" "NFT_CHAIN_NAME:$NFT_CHAIN_NAME" "NFT_SET_PREFIX:$NFT_SET_PREFIX"; do
+        case "${kv#*:}" in ''|*[!A-Za-z0-9_-]*|[-0-9]*) die "invalid identifier in ${kv%%:*}" ;; esac
+    done
+    case "$DNSMASQ_CONF_NAME" in *.conf) ;; *) die "DNSMASQ_CONF_NAME must end with .conf" ;; esac
+    case "$DNSMASQ_CONF_NAME" in ''|*[!A-Za-z0-9_.-]*|*..*) die "invalid DNSMASQ_CONF_NAME" ;; esac
 }
 
 env_flag() {
-    var_name="$1"
-    eval "raw_value=\${$var_name:-0}"
-    case "$raw_value" in
-        1|true|TRUE|yes|YES|on|ON) echo "1" ;;
-        *) echo "0" ;;
+    case "$1" in
+        ENABLE_AI_FAILCLOSED_CHATGPT) raw="${ENABLE_AI_FAILCLOSED_CHATGPT:-0}" ;;
+        ENABLE_AI_FAILCLOSED_COPILOT) raw="${ENABLE_AI_FAILCLOSED_COPILOT:-0}" ;;
+        ENABLE_AI_FAILCLOSED_CLAUDE) raw="${ENABLE_AI_FAILCLOSED_CLAUDE:-0}" ;;
+        ENABLE_AI_FAILCLOSED_GEMINI) raw="${ENABLE_AI_FAILCLOSED_GEMINI:-0}" ;;
+        ENABLE_AI_FAILCLOSED_NOTEBOOKLM) raw="${ENABLE_AI_FAILCLOSED_NOTEBOOKLM:-0}" ;;
+        ENABLE_AI_FAILCLOSED_PERPLEXITY) raw="${ENABLE_AI_FAILCLOSED_PERPLEXITY:-0}" ;;
+        ENABLE_AI_FAILCLOSED_GROK) raw="${ENABLE_AI_FAILCLOSED_GROK:-0}" ;;
+        ENABLE_AI_FAILCLOSED_POE) raw="${ENABLE_AI_FAILCLOSED_POE:-0}" ;;
+        *) die "unsupported provider flag: $1" ;;
+    esac
+    case "$raw" in 1|true|TRUE|yes|YES|on|ON) echo 1 ;; *) echo 0 ;; esac
+}
+
+provider_flag() {
+    case "$1" in
+        chatgpt) env_flag ENABLE_AI_FAILCLOSED_CHATGPT ;; copilot) env_flag ENABLE_AI_FAILCLOSED_COPILOT ;;
+        claude) env_flag ENABLE_AI_FAILCLOSED_CLAUDE ;; gemini) env_flag ENABLE_AI_FAILCLOSED_GEMINI ;;
+        notebooklm) env_flag ENABLE_AI_FAILCLOSED_NOTEBOOKLM ;; perplexity) env_flag ENABLE_AI_FAILCLOSED_PERPLEXITY ;;
+        grok) env_flag ENABLE_AI_FAILCLOSED_GROK ;; poe) env_flag ENABLE_AI_FAILCLOSED_POE ;;
+    esac
+}
+
+provider_domains() {
+    case "$1" in
+        chatgpt) printf '%s\n' chatgpt.com openai.com oaistatic.com oaiusercontent.com chat.openai.com ios.chat.openai.com ;;
+        copilot) printf '%s\n' bing.com copilot.microsoft.com copilot.cloud.microsoft ;;
+        claude) printf '%s\n' anthropic.com claude.ai ;;
+        gemini) printf '%s\n' ai.google.dev bard.google.com gemini.google.com generativelanguage.googleapis.com makersuite.google.com ;;
+        notebooklm) printf '%s\n' notebooklm.google notebooklm.google.com ;;
+        perplexity) printf '%s\n' perplexity.ai ;;
+        grok) printf '%s\n' grok.com x.ai ;;
+        poe) printf '%s\n' poe.com ;;
     esac
 }
 
 detect_dnsmasq_dir() {
     uci_output="$(uci show dhcp.@dnsmasq[0] 2>/dev/null || true)"
-
-    if echo "$uci_output" | grep -qE 'cfg[0-9a-f]{6}'; then
-        hash_id="$(echo "$uci_output" | grep -oE 'cfg[0-9a-f]{6}' | head -1)"
-        echo "/tmp/dnsmasq.${hash_id}.d"
-        return 0
-    fi
-
-    if echo "$uci_output" | grep -qE '@dnsmasq\[[0-9]+\]'; then
-        echo "/tmp/dnsmasq.d"
-        return 0
-    fi
-
+    hash_id="$(printf '%s\n' "$uci_output" | sed -n 's/.*\(cfg[0-9a-f]\{6\}\).*/\1/p' | head -n 1 || true)"
+    [ -n "$hash_id" ] && { echo "/tmp/dnsmasq.${hash_id}.d"; return 0; }
+    printf '%s\n' "$uci_output" | grep -qE '@dnsmasq\[[0-9]+\]' && { echo "/tmp/dnsmasq.d"; return 0; }
     fallback_dir="$(find /tmp -maxdepth 1 -type d -name 'dnsmasq.*.d' | head -n 1)"
-    if [ -n "$fallback_dir" ]; then
-        echo "$fallback_dir"
-        return 0
-    fi
-
+    [ -n "$fallback_dir" ] && { echo "$fallback_dir"; return 0; }
     return 1
 }
 
-provider_domains() {
-    provider="$1"
-    case "$provider" in
-        chatgpt)
-            printf '%s\n' \
-                chatgpt.com \
-                openai.com \
-                oaistatic.com \
-                oaiusercontent.com \
-                chat.openai.com \
-                ios.chat.openai.com
-            ;;
-        copilot)
-            printf '%s\n' \
-                bing.com \
-                copilot.microsoft.com \
-                copilot.cloud.microsoft
-            ;;
-        claude)
-            printf '%s\n' \
-                anthropic.com \
-                claude.ai
-            ;;
-        gemini)
-            printf '%s\n' \
-                ai.google.dev \
-                bard.google.com \
-                gemini.google.com \
-                generativelanguage.googleapis.com \
-                makersuite.google.com
-            ;;
-        notebooklm)
-            printf '%s\n' \
-                notebooklm.google \
-                notebooklm.google.com
-            ;;
-        perplexity)
-            printf '%s\n' \
-                perplexity.ai
-            ;;
-        grok)
-            printf '%s\n' \
-                grok.com \
-                x.ai
-            ;;
-        poe)
-            printf '%s\n' \
-                poe.com
-            ;;
-    esac
-}
-
-provider_enabled_var() {
-    provider="$1"
-    case "$provider" in
-        chatgpt) echo "ENABLE_AI_FAILCLOSED_CHATGPT" ;;
-        copilot) echo "ENABLE_AI_FAILCLOSED_COPILOT" ;;
-        claude) echo "ENABLE_AI_FAILCLOSED_CLAUDE" ;;
-        gemini) echo "ENABLE_AI_FAILCLOSED_GEMINI" ;;
-        notebooklm) echo "ENABLE_AI_FAILCLOSED_NOTEBOOKLM" ;;
-        perplexity) echo "ENABLE_AI_FAILCLOSED_PERPLEXITY" ;;
-        grok) echo "ENABLE_AI_FAILCLOSED_GROK" ;;
-        poe) echo "ENABLE_AI_FAILCLOSED_POE" ;;
-    esac
-}
-
-write_dnsmasq_conf() {
-    conf_file="$1"
-    : > "$conf_file"
+write_dnsmasq_conf() (
+    tmp_conf="$(mktemp "$(dirname "$1")/.${DNSMASQ_CONF_NAME}.XXXXXX")" || return 1
+    trap 'rm -f "$tmp_conf"' 0 2 3 15
     {
         echo "# Generated by setup/openclash/scripts/apply_ai_failclosed.sh"
         echo "# Uses dnsmasq nftset population; does not write /etc/hosts."
-    } >> "$conf_file"
-
-    for provider in chatgpt copilot claude gemini notebooklm perplexity grok poe; do
-        enabled_var="$(provider_enabled_var "$provider")"
-        [ "$(env_flag "$enabled_var")" = "1" ] || continue
-        set_v4="${NFT_SET_PREFIX}_${provider}_v4"
-        set_v6="${NFT_SET_PREFIX}_${provider}_v6"
-        provider_domains "$provider" | while IFS= read -r domain; do
-            [ -n "$domain" ] || continue
-            if [ "$ENABLE_AI_FAILCLOSED_IPV6" = "1" ]; then
-                echo "nftset=/${domain}/4#${NFT_TABLE_FAMILY}#${NFT_TABLE_NAME}#${set_v4},6#${NFT_TABLE_FAMILY}#${NFT_TABLE_NAME}#${set_v6}" >> "$conf_file"
-            else
-                echo "nftset=/${domain}/4#${NFT_TABLE_FAMILY}#${NFT_TABLE_NAME}#${set_v4}" >> "$conf_file"
-            fi
+        for p in $PROVIDERS; do
+            [ "$(provider_flag "$p")" = 1 ] || continue
+            s4="${NFT_SET_PREFIX}_${p}_v4" s6="${NFT_SET_PREFIX}_${p}_v6"
+            provider_domains "$p" | while IFS= read -r d; do
+                [ -n "$d" ] || continue
+                [ "$ENABLE_AI_FAILCLOSED_IPV6" = 1 ] \
+                    && echo "nftset=/${d}/4#${NFT_TABLE_FAMILY}#${NFT_TABLE_NAME}#${s4},6#${NFT_TABLE_FAMILY}#${NFT_TABLE_NAME}#${s6}" \
+                    || echo "nftset=/${d}/4#${NFT_TABLE_FAMILY}#${NFT_TABLE_NAME}#${s4}"
+            done
         done
-    done
-}
+    } > "$tmp_conf" || return 1
+    chmod 0644 "$tmp_conf" && mv -f "$tmp_conf" "$1"
+)
 
-delete_rule_by_comment() {
-    chain="$1"
-    comment="$2"
-    nft -a list chain "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$chain" 2>/dev/null \
-        | awk -v comment="$comment" '$0 ~ comment { print $NF }' \
-        | while IFS= read -r handle; do
-            [ -n "$handle" ] || continue
-            nft delete rule "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$chain" handle "$handle" 2>/dev/null || true
-        done
-}
-
-reset_nft_objects() {
-    delete_rule_by_comment "$NFT_FORWARD_CHAIN" "rules-ai-failclosed-jump"
-    nft delete chain "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_CHAIN_NAME" 2>/dev/null || true
-
-    for provider in chatgpt copilot claude gemini notebooklm perplexity grok poe; do
-        nft delete set "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "${NFT_SET_PREFIX}_${provider}_v4" 2>/dev/null || true
-        nft delete set "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "${NFT_SET_PREFIX}_${provider}_v6" 2>/dev/null || true
-    done
-}
-
-create_nft_objects() {
-    nft add chain "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_CHAIN_NAME"
-    nft insert rule "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_FORWARD_CHAIN" jump "$NFT_CHAIN_NAME" comment "rules-ai-failclosed-jump"
-
-    for provider in chatgpt copilot claude gemini notebooklm perplexity grok poe; do
-        enabled_var="$(provider_enabled_var "$provider")"
-        [ "$(env_flag "$enabled_var")" = "1" ] || continue
-        nft add set "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "${NFT_SET_PREFIX}_${provider}_v4" "{ type ipv4_addr; flags interval; }"
-        if [ "$ENABLE_AI_FAILCLOSED_IPV6" = "1" ]; then
-            nft add set "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "${NFT_SET_PREFIX}_${provider}_v6" "{ type ipv6_addr; flags interval; }"
-        fi
-    done
+emit_jump_deletes() {
+    nft -a list chain "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_FORWARD_CHAIN" 2>/dev/null \
+        | awk -v fam="$NFT_TABLE_FAMILY" -v tbl="$NFT_TABLE_NAME" -v ch="$NFT_FORWARD_CHAIN" \
+            'index($0,"rules-ai-failclosed-jump")>0 && $NF~/^[0-9]+$/ { printf "delete rule %s %s %s handle %s\n", fam, tbl, ch, $NF }'
 }
 
 openclash_running() {
-    /etc/init.d/openclash status 2>/dev/null | grep -q running
+    st="$(/etc/init.d/openclash status 2>/dev/null || true)"
+    ! printf '%s\n' "$st" | grep -qiE '(not[[:space:]]+running|inactive|dead|failed|stopped)' &&
+        printf '%s\n' "$st" | grep -qE '(^|[^[:alnum:]_-])running([^[:alnum:]_-]|$)'
 }
 
-apply_block_rules() {
-    if openclash_running; then
-        log "OpenClash is running; direct LAN forwarding to enabled AI providers remains blocked"
-    else
-        log "OpenClash is not running; enabled AI providers are fail-closed"
-    fi
+reset_nft_objects() {
+    nft_batch="$(mktemp)"
+    trap 'rm -f "$nft_batch"' EXIT INT TERM
+    emit_jump_deletes > "$nft_batch"
+    [ -s "$nft_batch" ] && nft -f "$nft_batch" 2>/dev/null || true
+    rm -f "$nft_batch"; trap - EXIT INT TERM
+    nft delete chain "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_CHAIN_NAME" 2>/dev/null || true
+    for p in $PROVIDERS; do
+        nft delete set "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "${NFT_SET_PREFIX}_${p}_v4" 2>/dev/null || true
+        nft delete set "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "${NFT_SET_PREFIX}_${p}_v6" 2>/dev/null || true
+    done
+}
 
-    for provider in chatgpt copilot claude gemini notebooklm perplexity grok poe; do
-        enabled_var="$(provider_enabled_var "$provider")"
-        [ "$(env_flag "$enabled_var")" = "1" ] || continue
-        nft add rule "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_CHAIN_NAME" ip daddr "@${NFT_SET_PREFIX}_${provider}_v4" reject comment "rules-ai-failclosed-${provider}-v4"
-        if [ "$ENABLE_AI_FAILCLOSED_IPV6" = "1" ]; then
-            nft add rule "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_CHAIN_NAME" ip6 daddr "@${NFT_SET_PREFIX}_${provider}_v6" reject comment "rules-ai-failclosed-${provider}-v6"
-        fi
+apply_nft_atomic() {
+    openclash_running && log "OpenClash is running; direct LAN forwarding to enabled AI providers remains blocked" \
+        || log "OpenClash is not running; enabled AI providers are fail-closed"
+    nft_batch="$(mktemp)"
+    trap 'rm -f "$nft_batch"' EXIT INT TERM
+    {
+        emit_jump_deletes
+        printf 'add chain %s %s %s\nflush chain %s %s %s\ninsert rule %s %s %s jump %s comment "rules-ai-failclosed-jump"\n' \
+            "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_CHAIN_NAME" \
+            "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_CHAIN_NAME" \
+            "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_FORWARD_CHAIN" "$NFT_CHAIN_NAME"
+        for p in $PROVIDERS; do
+            [ "$(provider_flag "$p")" = 1 ] || continue
+            printf 'add set %s %s %s_%s_v4 { type ipv4_addr; flags interval; }\n' "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_SET_PREFIX" "$p"
+            printf 'add rule %s %s %s ip daddr @%s_%s_v4 reject comment "rules-ai-failclosed-%s-v4"\n' "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_CHAIN_NAME" "$NFT_SET_PREFIX" "$p" "$p"
+            if [ "$ENABLE_AI_FAILCLOSED_IPV6" = 1 ]; then
+                printf 'add set %s %s %s_%s_v6 { type ipv6_addr; flags interval; }\n' "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_SET_PREFIX" "$p"
+                printf 'add rule %s %s %s ip6 daddr @%s_%s_v6 reject comment "rules-ai-failclosed-%s-v6"\n' "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "$NFT_CHAIN_NAME" "$NFT_SET_PREFIX" "$p" "$p"
+            fi
+        done
+    } > "$nft_batch"
+    nft -f "$nft_batch"
+    rm -f "$nft_batch"; trap - EXIT INT TERM
+    for p in $PROVIDERS; do
+        en="$(provider_flag "$p")"
+        [ "$en" != 1 ] && nft delete set "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "${NFT_SET_PREFIX}_${p}_v4" 2>/dev/null || true
+        { [ "$en" != 1 ] || [ "$ENABLE_AI_FAILCLOSED_IPV6" != 1 ]; } && nft delete set "$NFT_TABLE_FAMILY" "$NFT_TABLE_NAME" "${NFT_SET_PREFIX}_${p}_v6" 2>/dev/null || true
     done
 }
 
 main() {
-    if [ "$ENABLE_AI_FAILCLOSED" != "1" ]; then
-        log "disabled; removing nft objects"
+    validate_inputs
+    if [ "$ENABLE_AI_FAILCLOSED" != 1 ]; then
+        log "disabled; removing nft objects and dnsmasq conf"
         reset_nft_objects
+        if d="$(detect_dnsmasq_dir 2>/dev/null)" && [ -f "${d}/${DNSMASQ_CONF_NAME}" ]; then
+            rm -f "${d}/${DNSMASQ_CONF_NAME}"
+            [ "$DNSMASQ_RESTART" = 1 ] && /etc/init.d/dnsmasq restart
+        fi
         exit 0
     fi
-
-    if ! command -v nft >/dev/null 2>&1; then
-        log "nft is required on fw4 OpenWrt"
-        exit 1
-    fi
-
-    dnsmasq_dir="$(detect_dnsmasq_dir)" || {
-        log "unable to detect dnsmasq rule directory"
-        exit 1
-    }
+    command -v nft >/dev/null 2>&1 || { log "nft is required on fw4 OpenWrt"; exit 1; }
+    dnsmasq_dir="$(detect_dnsmasq_dir)" || { log "unable to detect dnsmasq rule directory"; exit 1; }
     mkdir -p "$dnsmasq_dir"
-
-    reset_nft_objects
-    create_nft_objects
     write_dnsmasq_conf "${dnsmasq_dir}/${DNSMASQ_CONF_NAME}"
-
-    if [ "$DNSMASQ_RESTART" = "1" ]; then
-        /etc/init.d/dnsmasq restart
-    fi
-
-    apply_block_rules
+    [ "$DNSMASQ_RESTART" = 1 ] && /etc/init.d/dnsmasq restart
+    apply_nft_atomic
     log "done"
 }
 

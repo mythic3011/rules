@@ -27,13 +27,20 @@ for import_path in (ROOT, TESTS, ROOT / "internal" / "python"):
     if str(import_path) not in sys.path:
         sys.path.insert(0, str(import_path))
 
-from guard_test_helpers import BUNDLE, POLICY, TEMPLATES_FILE  # noqa: E402
+from guard_test_helpers import (  # noqa: E402
+    BUNDLE,
+    POLICY,
+    TEMPLATES_FILE,
+    install_fake_service,
+    kill_process_group,
+    run_guard_process,
+    shared_fake_bin_dir,
+)
 from test_openclash_guard import (  # noqa: E402
     FAKE_CURL,
     FAKE_INITD,
     FAKE_NFT,
     FAKE_UCI,
-    _write_exec,
 )
 
 
@@ -168,16 +175,23 @@ class OpenClashGuardBundleE2ETest(unittest.TestCase):
         self.lock_path = self.work / "openclash-guard.lock"
         self.distribution_state = self.base / "distribution-state"
         self.sentinel = self.base / "remote-content-executed"
-        self.service_control = self.base / "guard-service-control"
+        self.shared_bin = shared_fake_bin_dir(
+            {
+                "uci": FAKE_UCI,
+                "nft": FAKE_NFT,
+                "curl": FAKE_CURL,
+                "fake_initd": FAKE_INITD,
+                "guard-service-control": FAKE_SERVICE_CONTROL,
+            }
+        )
+        self.service_control = self.shared_bin / "guard-service-control"
         self.custom_overwrite = self.base / "openclash_custom_overwrite.sh"
         self.bad_overwrite = self.base / "bad_custom_overwrite.sh"
         self.active_config = self.base / "active.yaml"
 
-        _write_exec(self.bin / "uci", FAKE_UCI)
-        _write_exec(self.bin / "nft", FAKE_NFT)
-        _write_exec(self.bin / "curl", FAKE_CURL)
-        _write_exec(self.initd / "openclash", FAKE_INITD)
-        _write_exec(self.service_control, FAKE_SERVICE_CONTROL)
+        install_fake_service(
+            self.initd, self.svc_state, "openclash", self.shared_bin / "fake_initd"
+        )
         self._write_uci({})
         self._write_nft()
         self.fetch_map.write_text("{}\n", encoding="utf-8")
@@ -207,7 +221,7 @@ class OpenClashGuardBundleE2ETest(unittest.TestCase):
 
     def env(self, extra: Mapping[str, str] | None = None) -> dict[str, str]:
         env = {
-            "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "PATH": f"{self.bin}{os.pathsep}{self.shared_bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
             "HOME": str(self.base),
             "TMPDIR": str(self.work),
             "LC_ALL": "C",
@@ -251,14 +265,11 @@ class OpenClashGuardBundleE2ETest(unittest.TestCase):
         extra: Mapping[str, str] | None = None,
         timeout: int = 20,
     ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
+        return run_guard_process(
             ["/bin/sh", str(BUNDLE), *args],
-            capture_output=True,
-            text=True,
             env=self.env(extra),
             timeout=timeout,
             cwd=str(self.work),
-            check=False,
         )
 
     def _assert_ok(self, result: subprocess.CompletedProcess[str], context: str) -> None:
@@ -501,6 +512,7 @@ puts JSON.generate(value)
             stderr=subprocess.DEVNULL,
             env=watch_env,
             cwd=str(self.work),
+            start_new_session=True,
         )
         try:
             deadline = time.monotonic() + 5
@@ -522,12 +534,12 @@ puts JSON.generate(value)
             )
             self._assert_ok(concurrent_remove, "remove rule while scheduled sync sleeps")
         finally:
-            watcher.terminate()
+            kill_process_group(watcher.pid)
             try:
                 watcher.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 watcher.kill()
-                watcher.wait(timeout=3)
+                watcher.wait(timeout=1)
 
         http_url = "http://gist.githubusercontent.com/test/abc/raw/rules.list"
         self.fetch_log.unlink(missing_ok=True)

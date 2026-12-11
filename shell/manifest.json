@@ -99,13 +99,36 @@
     },
     "distribution": {
       "path": "shell/lib/distribution.sh",
-      "depends": []
+      "depends": [
+        "cli",
+        "file",
+        "fetch",
+        "json"
+      ]
+    },
+    "guard-context": {
+      "path": "shell/apps/openclash-guard/context.sh",
+      "depends": [
+        "file",
+        "guard-environment",
+        "guard-killswitch",
+        "guard-gaming",
+        "guard-state"
+      ]
+    },
+    "guard-state": {
+      "path": "shell/apps/openclash-guard/state.sh",
+      "depends": [
+        "file",
+        "lock"
+      ]
     },
     "guard-dns": {
       "path": "shell/apps/openclash-guard/dns.sh",
       "depends": [
         "service",
-        "env"
+        "env",
+        "uci"
       ]
     },
     "guard-geo": {
@@ -149,7 +172,8 @@
     "guard-dataplane": {
       "path": "shell/apps/openclash-guard/dataplane.sh",
       "depends": [
-        "nft"
+        "nft",
+        "uci"
       ],
       "after": [
         "guard-killswitch"
@@ -182,7 +206,8 @@
         "uci",
         "file",
         "guard-environment",
-        "guard-policy"
+        "guard-policy",
+        "guard-context"
       ]
     },
     "guard-overlay": {
@@ -198,7 +223,19 @@
         "cli",
         "file",
         "fetch",
-        "guard-overlay"
+        "guard-overlay",
+        "guard-state"
+      ]
+    },
+    "guard-install-state": {
+      "path": "shell/apps/openclash-guard/install-state.sh",
+      "depends": [
+        "distribution",
+        "json",
+        "uci",
+        "guard-policy",
+        "guard-template",
+        "guard-state"
       ]
     },
     "guard-install": {
@@ -208,12 +245,17 @@
         "file",
         "fetch",
         "distribution",
+        "json",
         "uci",
+        "guard-state",
+        "guard-install-state",
         "guard-environment",
+        "guard-context",
         "guard-template",
         "guard-geo",
         "guard-overlay",
-        "guard-rules"
+        "guard-rules",
+        "guard-preflight"
       ]
     },
     "guard-menu": {
@@ -222,6 +264,7 @@
         "cli",
         "guard-environment",
         "guard-policy",
+        "guard-state",
         "guard-install",
         "guard-template",
         "guard-geo",
@@ -235,7 +278,11 @@
         "lock",
         "fetch",
         "file",
+        "json",
+        "guard-state",
+        "guard-install-state",
         "guard-environment",
+        "guard-context",
         "guard-policy",
         "guard-dns",
         "guard-killswitch",
@@ -260,10 +307,11 @@
         "fetch",
         "distribution",
         "guard-environment",
+        "guard-context",
         "guard-geo",
         "guard-policy",
         "guard-template",
-        "guard-install"
+        "guard-install-state"
       ]
     },
     "guard-health": {
@@ -272,14 +320,15 @@
         "json",
         "nft",
         "guard-environment",
+        "guard-context",
         "guard-policy",
         "guard-dataplane",
         "guard-gaming",
-        "guard-install",
+        "guard-install-state",
         "guard-tunnel-health"
       ],
       "after": [
-        "guard-install"
+        "guard-install-state"
       ]
     },
     "guard-tunnel-health": {
@@ -287,6 +336,7 @@
       "depends": [
         "nft",
         "guard-environment",
+        "guard-context",
         "guard-policy",
         "guard-killswitch"
       ],
@@ -310,6 +360,9 @@
         "json",
         "distribution",
         "guard-environment",
+        "guard-context",
+        "guard-state",
+        "guard-install-state",
         "guard-policy",
         "guard-dns",
         "guard-killswitch",

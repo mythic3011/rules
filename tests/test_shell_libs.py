@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import fcntl
 import importlib.util
 import json
 import os
 import pty
 import select
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import unittest
 from pathlib import Path
@@ -21,6 +24,11 @@ FIXTURE_APP = (
     ROOT / "tests" / "fixtures" / "synthetic" / "shell-libs" / "app" / "main.sh"
 )
 SHBUNDLE_PATH = ROOT / "tools" / "shbundle.py"
+
+try:
+    from guard_test_helpers import install_fake_service, shared_fake_bin_dir
+except ImportError:
+    from tests.guard_test_helpers import install_fake_service, shared_fake_bin_dir
 
 SPEC = importlib.util.spec_from_file_location("shbundle", SHBUNDLE_PATH)
 if SPEC is None or SPEC.loader is None:
@@ -333,7 +341,17 @@ def main(argv):
             output = args[i + 1]
             i += 2
             continue
-        if arg in ("--connect-timeout", "--max-time", "-m", "--retry", "--retry-delay"):
+        if arg in (
+            "--connect-timeout",
+            "--max-time",
+            "-m",
+            "--retry",
+            "--retry-delay",
+            "--proto",
+            "--proto-redir",
+            "--max-redirs",
+            "--max-filesize",
+        ):
             i += 2
             continue
         if arg.startswith("-"):
@@ -409,10 +427,9 @@ if __name__ == "__main__":
 
 FAKE_INITD = r'''#!/bin/sh
 set -eu
-name=$(basename "$0")
+name=${0##*/}
 state=${SVC_FAKE_STATE:?}
 cmd=${1:-}
-mkdir -p "$state"
 case $cmd in
     enabled)
         [ -f "$state/$name.enabled" ]
@@ -429,9 +446,11 @@ case $cmd in
         [ -f "$state/$name.running" ]
         ;;
     restart)
+        mkdir -p "$state"
         printf '%s\n' "restart" >> "$state/$name.log"
         ;;
     enable)
+        mkdir -p "$state"
         printf '%s\n' "enable" >> "$state/$name.log"
         : > "$state/$name.enabled"
         ;;
@@ -462,10 +481,15 @@ class ShellLibHarness(unittest.TestCase):
         self.nft_state = self.base / "nft-state.json"
         self.fetch_map = self.base / "fetch-map.json"
         self.fetch_log = self.base / "fetch.log"
-        _write_exec(self.bin / "uci", FAKE_UCI)
-        _write_exec(self.bin / "nft", FAKE_NFT)
-        _write_exec(self.bin / "curl", FAKE_CURL)
-        _write_exec(self.bin / "wget", FAKE_WGET)
+        self.shared_bin = shared_fake_bin_dir(
+            {
+                "uci": FAKE_UCI,
+                "nft": FAKE_NFT,
+                "curl": FAKE_CURL,
+                "wget": FAKE_WGET,
+                "fake_initd": FAKE_INITD,
+            }
+        )
         self._write_uci({})
         self._write_nft()
         self._write_fetch({})
@@ -526,15 +550,18 @@ class ShellLibHarness(unittest.TestCase):
     def _install_service(
         self, name: str, *, enabled: bool = False, running: bool = False
     ) -> None:
-        _write_exec(self.initd / name, FAKE_INITD)
-        if enabled:
-            (self.svc_state / f"{name}.enabled").write_text("", encoding="utf-8")
-        if running:
-            (self.svc_state / f"{name}.running").write_text("", encoding="utf-8")
+        install_fake_service(
+            self.initd,
+            self.svc_state,
+            name,
+            self.shared_bin / "fake_initd",
+            enabled=enabled,
+            running=running,
+        )
 
     def env(self, extra: Mapping[str, str] | None = None) -> dict[str, str]:
         env = {
-            "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "PATH": f"{self.bin}{os.pathsep}{self.shared_bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
             "HOME": str(self.base),
             "TMPDIR": str(self.work),
             "LC_ALL": "C",
@@ -575,9 +602,11 @@ class ShellLibHarness(unittest.TestCase):
             "env": self.env(extra_env),
             "timeout": timeout,
             "cwd": str(self.work),
+            "start_new_session": True,
         }
         if hang_stdin:
             read_fd, write_fd = os.pipe()
+            proc = None
             try:
                 proc = subprocess.Popen(
                     ["/bin/sh", "-c", script],
@@ -587,17 +616,26 @@ class ShellLibHarness(unittest.TestCase):
                     text=True,
                     env=self.env(extra_env),
                     cwd=str(self.work),
+                    start_new_session=True,
                 )
                 try:
                     stdout, stderr = proc.communicate(timeout=timeout)
                 except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.communicate()
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        proc.kill()
+                    proc.communicate(timeout=2)
                     self.fail("shell helper hung waiting for input")
                 return subprocess.CompletedProcess(
                     proc.args, proc.returncode, stdout, stderr
                 )
             finally:
+                if proc is not None and proc.poll() is None:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
                 os.close(read_fd)
                 os.close(write_fd)
         if stdin_data is not None:
@@ -614,6 +652,12 @@ class ShellLibHarness(unittest.TestCase):
     ) -> tuple[int, str]:
         script = self.source_script(libs, body)
         master, slave = pty.openpty()
+        proc = None
+
+        def _attach_tty() -> None:
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
         try:
             proc = subprocess.Popen(
                 ["/bin/sh", "-c", script],
@@ -623,6 +667,7 @@ class ShellLibHarness(unittest.TestCase):
                 env=self.env(extra_env),
                 cwd=str(self.work),
                 close_fds=True,
+                preexec_fn=_attach_tty,
             )
             os.close(slave)
             slave = -1
@@ -657,12 +702,20 @@ class ShellLibHarness(unittest.TestCase):
             try:
                 rc = proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    proc.kill()
+                proc.wait(timeout=2)
                 self.fail("PTY shell helper hung")
             text = b"".join(chunks).decode("utf-8", "replace")
             return rc, text.replace("\r\n", "\n").replace("\r", "\n")
         finally:
+            if proc is not None and proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
             if slave != -1:
                 os.close(slave)
             os.close(master)
@@ -1046,6 +1099,50 @@ cat "{dest}"
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("kept", result.stdout)
         self.assertEqual(dest.read_text(encoding="utf-8"), "good\n")
+
+
+class JsonLibTests(ShellLibHarness):
+    def test_two_slot_lru_cache_hits_on_alternating_files_and_clear_resets(self) -> None:
+        first = self.work / "first.json"
+        second = self.work / "second.json"
+        third = self.work / "third.json"
+        first.write_text('{"name":"one","n":1}\n', encoding="utf-8")
+        second.write_text('{"name":"two","n":2}\n', encoding="utf-8")
+        third.write_text('{"name":"three","n":3}\n', encoding="utf-8")
+        result = self.run_sh(
+            ["json"],
+            f"""
+json_load "{first}"
+json_load "{second}"
+_json_flatten_awk() {{
+    echo "REPARSE:$1"
+    return 99
+}}
+json_load "{first}"
+printf 'a=%s ' "$(json_get "{first}" name)"
+json_load "{second}"
+printf 'b=%s ' "$(json_get "{second}" name)"
+json_load "{first}"
+printf 'c=%s ' "$(json_get "{first}" n)"
+json_load "{second}"
+printf 'd=%s ' "$(json_get "{second}" n)"
+if json_load "{third}" 2>/dev/null; then
+    echo "unexpected-third-hit"
+    exit 1
+fi
+json_cache_clear
+if json_load "{first}" 2>/dev/null; then
+    echo "unexpected-first-hit-after-clear"
+    exit 1
+fi
+echo "MISS_AND_CLEAR_OK"
+""",
+            extra_env={"JSON_FORCE_AWK": "1"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("a=one b=two c=1 d=2", result.stdout)
+        self.assertIn("MISS_AND_CLEAR_OK", result.stdout)
+        self.assertNotIn("REPARSE:", result.stdout)
 
 
 class LockLibTests(ShellLibHarness):
