@@ -163,6 +163,12 @@ if (typeof document !== "undefined") {
     setStatus(elements.status, translate(key, { language }), true);
   };
   async function initializeConverter() {
+    const catalogPromise = globalThis.fetch("/api/v1/catalog", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("catalog unavailable");
+        return response.json();
+      });
+    catalogPromise.catch(() => {});
     try {
       await setupLanguagePicker(document, () => profileOptions?.setLanguage(), reportLanguageError);
     } catch (error) {
@@ -170,9 +176,7 @@ if (typeof document !== "undefined") {
       return;
     }
     try {
-      const response = await globalThis.fetch("/api/v1/catalog", { cache: "no-store" });
-      if (!response.ok) throw new Error("catalog unavailable");
-      const catalog = await response.json();
+      const catalog = await catalogPromise;
       profileOptions = mountProfileOptions({
         root: byId("profile-options"),
         catalog,

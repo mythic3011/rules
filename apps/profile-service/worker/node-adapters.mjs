@@ -1,5 +1,7 @@
 const MAX_NODE_NAME_LENGTH = 128;
-const SUPPORTED_TYPES = new Set([
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f-\u009f]/u;
+const SERVER_UNSAFE_RE = /[\u0000-\u0020\u007f-\u009f/\\]/u;
+export const SUPPORTED_TYPES = new Set([
   "http",
   "socks5",
   "ss",
@@ -9,9 +11,33 @@ const SUPPORTED_TYPES = new Set([
   "hysteria2",
   "tuic",
 ]);
-const VLESS_FLOWS = new Set(["xtls-rprx-vision"]);
-const TUIC_CONGESTION_CONTROLLERS = new Set(["cubic", "new_reno", "bbr"]);
-const TUIC_UDP_RELAY_MODES = new Set(["native", "quic"]);
+export const VLESS_FLOWS = new Set(["xtls-rprx-vision"]);
+export const TUIC_CONGESTION_CONTROLLERS = new Set(["cubic", "new_reno", "bbr"]);
+export const TUIC_UDP_RELAY_MODES = new Set(["native", "quic"]);
+const VMESS_ALLOWED_KEYS = new Set([
+  "v", "ps", "add", "port", "id", "aid", "scy", "net", "type", "host", "path",
+  "tls", "sni", "alpn", "fp", "allowInsecure",
+]);
+const VMESS_NETWORKS = new Set(["tcp", "ws", "grpc"]);
+const HTTP_SOCKS_SCHEMES = new Set(["http", "https", "socks5", "socks5h"]);
+const SOCKS_ALLOWED_QUERY = new Set(["udp"]);
+const EMPTY_SET = new Set();
+const TROJAN_SCHEMES = new Set(["trojan"]);
+const TROJAN_ALLOWED_QUERY = new Set(["sni", "peer", "alpn", "allowInsecure", "type", "path", "host", "serviceName"]);
+const TROJAN_NETWORKS = new Set(["ws", "grpc"]);
+const VLESS_SCHEMES = new Set(["vless"]);
+const VLESS_ALLOWED_QUERY = new Set([
+  "encryption", "security", "type", "host", "path", "sni", "fp", "flow", "alpn",
+  "allowInsecure", "pbk", "sid", "serviceName",
+]);
+const VLESS_SECURITIES = new Set(["none", "tls", "reality"]);
+const HY2_SCHEMES = new Set(["hysteria2", "hy2"]);
+const HY2_ALLOWED_QUERY = new Set(["sni", "obfs", "obfs-password", "insecure", "alpn", "pinSHA256", "mport"]);
+const TUIC_SCHEMES = new Set(["tuic"]);
+const TUIC_ALLOWED_QUERY = new Set([
+  "congestion_control", "udp_relay_mode", "alpn", "sni", "allowInsecure", "reduce_rtt",
+  "heartbeat", "fast_connect", "disable_sni",
+]);
 
 export class NodeInputError extends Error {
   constructor(message, code = "invalid_node") {
@@ -33,10 +59,10 @@ function decode(value) {
   }
 }
 
-function cleanText(value, fallback) {
+export function cleanText(value, fallback) {
   const text = String(value ?? "").trim();
   if (!text) return fallback;
-  if (text.length > MAX_NODE_NAME_LENGTH || /[\u0000-\u001f\u007f]/u.test(text)) {
+  if (text.length > MAX_NODE_NAME_LENGTH || CONTROL_CHARS_RE.test(text)) {
     fail("A node name is invalid or too long");
   }
   return text;
@@ -52,7 +78,7 @@ function authorityHost(hostname) {
     : hostname;
 }
 
-function checkedPort(value) {
+export function checkedPort(value) {
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     fail("A node port must be an integer from 1 to 65535");
@@ -76,12 +102,12 @@ function portFromUrl(url, raw) {
   return checkedPort(url.port || explicitUrlPort(raw));
 }
 
-function checkedServer(value) {
+export function checkedServer(value) {
   const server = String(value ?? "").trim();
   if (
     !server ||
     server.length > 253 ||
-    /[\u0000-\u0020\u007f/\\]/u.test(server)
+    SERVER_UNSAFE_RE.test(server)
   ) {
     fail("A node server address is invalid");
   }
@@ -165,16 +191,33 @@ function splitHostPort(authority) {
 }
 
 function parseShadowsocks(raw, index) {
-  const withoutFragment = raw.split("#", 1)[0].slice("ss://".length);
-  let authority = withoutFragment;
+  const hashIndex = raw.indexOf("#");
+  const withoutFragment = (hashIndex < 0 ? raw : raw.slice(0, hashIndex)).slice("ss://".length);
+  const rawQueryIndex = withoutFragment.indexOf("?");
+  if (rawQueryIndex >= 0 && withoutFragment.slice(rawQueryIndex + 1)) {
+    fail("Shadowsocks plugin and query options are unsupported", "unsupported_node_option");
+  }
+  let authority = rawQueryIndex >= 0 ? withoutFragment.slice(0, rawQueryIndex) : withoutFragment;
   if (!authority.includes("@")) {
     authority = decodeBase64(authority);
+    const decodedQueryIndex = authority.indexOf("?");
+    if (decodedQueryIndex >= 0) {
+      if (authority.slice(decodedQueryIndex + 1)) {
+        fail("Shadowsocks plugin and query options are unsupported", "unsupported_node_option");
+      }
+      authority = authority.slice(0, decodedQueryIndex);
+    }
   }
   const at = authority.lastIndexOf("@");
   if (at <= 0 || at === authority.length - 1) fail("A Shadowsocks link is malformed");
 
   const credentials = authority.slice(0, at);
-  const target = authority.slice(at + 1).split("?", 1)[0];
+  const targetWithQuery = authority.slice(at + 1);
+  const targetQueryIndex = targetWithQuery.indexOf("?");
+  if (targetQueryIndex >= 0 && targetWithQuery.slice(targetQueryIndex + 1)) {
+    fail("Shadowsocks plugin and query options are unsupported", "unsupported_node_option");
+  }
+  const target = targetQueryIndex >= 0 ? targetWithQuery.slice(0, targetQueryIndex) : targetWithQuery;
   const colon = credentials.indexOf(":");
   if (colon <= 0) {
     const decoded = decodeBase64(credentials);
@@ -200,8 +243,9 @@ function parseShadowsocks(raw, index) {
 function buildShadowsocks(cipher, password, target, raw, index) {
   const [server, portText] = splitHostPort(target);
   if (!cipher || !password) fail("A Shadowsocks link needs a cipher and password");
-  const query = raw.split("#", 1)[0].split("?", 2)[1] ?? "";
-  if (query) fail("Shadowsocks plugin and query options are unsupported", "unsupported_node_option");
+  if (CONTROL_CHARS_RE.test(cipher) || /\s/u.test(cipher) || CONTROL_CHARS_RE.test(password)) {
+    fail("A Shadowsocks link has invalid credentials");
+  }
   return {
     name: nameFromHash(raw.includes("#") ? `#${raw.slice(raw.indexOf("#") + 1)}` : "", `Imported ${index + 1}`),
     type: "ss",
@@ -227,15 +271,11 @@ function parseVmess(raw, index) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     fail("A VMess link has invalid JSON");
   }
-  const allowed = new Set([
-    "v", "ps", "add", "port", "id", "aid", "scy", "net", "type", "host", "path",
-    "tls", "sni", "alpn", "fp", "allowInsecure",
-  ]);
   for (const key of Object.keys(payload)) {
-    if (!allowed.has(key)) fail(`A VMess option is unsupported: ${key}`, "unsupported_node_option");
+    if (!VMESS_ALLOWED_KEYS.has(key)) fail(`A VMess option is unsupported: ${key}`, "unsupported_node_option");
   }
   const network = String(payload.net ?? "tcp").toLowerCase();
-  if (!new Set(["tcp", "ws", "grpc"]).has(network)) {
+  if (!VMESS_NETWORKS.has(network)) {
     fail("This VMess network type is unsupported", "unsupported_node_option");
   }
   if (payload.type && payload.type !== "none") {
@@ -251,7 +291,7 @@ function parseVmess(raw, index) {
     cipher: cleanText(payload.scy, "auto"),
     udp: true,
   };
-  if (!proxy.uuid || !Number.isInteger(proxy.alterId) || proxy.alterId < 0) {
+  if (!proxy.uuid || !Number.isInteger(proxy.alterId) || proxy.alterId < 0 || proxy.alterId > 65535) {
     fail("A VMess link has invalid identity options");
   }
   if (network !== "tcp") proxy.network = network;
@@ -285,10 +325,10 @@ function parseVmess(raw, index) {
 }
 
 function parseHttpOrSocks(raw, index) {
-  const url = checkedUrl(raw, new Set(["http", "https", "socks5", "socks5h"]));
+  const url = checkedUrl(raw, HTTP_SOCKS_SCHEMES);
   const isSocks = url.protocol === "socks5:" || url.protocol === "socks5h:";
   if (url.pathname && url.pathname !== "/") fail("Proxy links cannot contain a path", "unsupported_node_option");
-  ensureAllowedQuery(url, isSocks ? new Set(["udp"]) : new Set());
+  ensureAllowedQuery(url, isSocks ? SOCKS_ALLOWED_QUERY : EMPTY_SET);
   const proxy = {
     name: nameFromHash(url.hash, `Imported ${index + 1}`),
     type: isSocks ? "socks5" : "http",
@@ -315,15 +355,17 @@ function queryValue(url, ...keys) {
 }
 
 function parseTrojan(raw, index) {
-  const url = checkedUrl(raw, new Set(["trojan"]));
+  const url = checkedUrl(raw, TROJAN_SCHEMES);
   ensureEmptyPath(url);
   ensureAliasValuesMatch(url, [["sni", "peer"], ["path", "serviceName"]]);
-  ensureAllowedQuery(url, new Set(["sni", "peer", "alpn", "allowInsecure", "type", "path", "host", "serviceName"]));
+  ensureAllowedQuery(url, TROJAN_ALLOWED_QUERY);
   const network = queryValue(url, "type");
-  if (network && !new Set(["ws", "grpc"]).has(network)) {
+  if (network && !TROJAN_NETWORKS.has(network)) {
     fail("This Trojan network type is unsupported", "unsupported_node_option");
   }
-  const password = decode(url.username || url.password);
+  const password = url.username && url.password
+    ? `${decode(url.username)}:${decode(url.password)}`
+    : decode(url.username || url.password);
   if (!password) fail("A Trojan link needs a password");
   const proxy = {
     name: nameFromHash(url.hash, `Imported ${index + 1}`),
@@ -360,24 +402,24 @@ function parseTrojan(raw, index) {
 }
 
 function parseVless(raw, index) {
-  const url = checkedUrl(raw, new Set(["vless"]));
+  const url = checkedUrl(raw, VLESS_SCHEMES);
   ensureEmptyPath(url);
   ensureAliasValuesMatch(url, [["path", "serviceName"]]);
-  const allowed = new Set([
-    "encryption", "security", "type", "host", "path", "sni", "fp", "flow", "alpn",
-    "allowInsecure", "pbk", "sid", "serviceName",
-  ]);
-  ensureAllowedQuery(url, allowed);
+  ensureAllowedQuery(url, VLESS_ALLOWED_QUERY);
+  if (url.password) {
+    fail("A VLESS link cannot contain a password", "unsupported_node_option");
+  }
   if (queryValue(url, "encryption") && queryValue(url, "encryption") !== "none") {
     fail("This VLESS encryption option is unsupported", "unsupported_node_option");
   }
   const network = queryValue(url, "type") || "tcp";
-  if (!new Set(["tcp", "ws", "grpc"]).has(network)) {
+  if (!VMESS_NETWORKS.has(network)) {
     fail("This VLESS network type is unsupported", "unsupported_node_option");
   }
   const security = queryValue(url, "security") || "none";
-  if (!new Set(["none", "tls", "reality"])
-    .has(security)) fail("This VLESS security mode is unsupported", "unsupported_node_option");
+  if (!VLESS_SECURITIES.has(security)) {
+    fail("This VLESS security mode is unsupported", "unsupported_node_option");
+  }
   const uuid = decode(url.username);
   if (!uuid) fail("A VLESS link needs a UUID");
   const proxy = {
@@ -434,11 +476,13 @@ function parseVless(raw, index) {
 }
 
 function parseHysteria2(raw, index) {
-  const url = checkedUrl(raw, new Set(["hysteria2", "hy2"]));
+  const url = checkedUrl(raw, HY2_SCHEMES);
   ensureEmptyPath(url);
-  ensureAllowedQuery(url, new Set(["sni", "obfs", "obfs-password", "insecure", "alpn", "pinSHA256", "mport"]));
+  ensureAllowedQuery(url, HY2_ALLOWED_QUERY);
   if (queryValue(url, "mport")) fail("Hysteria2 port hopping is unsupported", "unsupported_node_option");
-  const password = decode(url.username || url.password);
+  const password = url.username && url.password
+    ? `${decode(url.username)}:${decode(url.password)}`
+    : decode(url.username || url.password);
   if (!password) fail("A Hysteria2 link needs a password");
   const proxy = {
     name: nameFromHash(url.hash, `Imported ${index + 1}`),
@@ -466,13 +510,9 @@ function parseHysteria2(raw, index) {
 }
 
 function parseTuic(raw, index) {
-  const url = checkedUrl(raw, new Set(["tuic"]));
+  const url = checkedUrl(raw, TUIC_SCHEMES);
   ensureEmptyPath(url);
-  const allowed = new Set([
-    "congestion_control", "udp_relay_mode", "alpn", "sni", "allowInsecure", "reduce_rtt",
-    "heartbeat", "fast_connect", "disable_sni",
-  ]);
-  ensureAllowedQuery(url, allowed);
+  ensureAllowedQuery(url, TUIC_ALLOWED_QUERY);
   const uuid = decode(url.username);
   const password = decode(url.password);
   if (!uuid || !password) fail("A TUIC link needs a UUID and password");
@@ -508,7 +548,7 @@ function parseTuic(raw, index) {
   if (optionalBoolean(queryValue(url, "fast_connect"), "fast_connect")) proxy["fast-open"] = true;
   if (queryValue(url, "heartbeat")) {
     const heartbeat = Number(queryValue(url, "heartbeat"));
-    if (!Number.isFinite(heartbeat) || heartbeat <= 0) fail("TUIC heartbeat is invalid");
+    if (!Number.isFinite(heartbeat) || heartbeat <= 0 || heartbeat > 3_600_000) fail("TUIC heartbeat is invalid");
     proxy["heartbeat-interval"] = heartbeat;
   }
   if (optionalBoolean(queryValue(url, "disable_sni"), "disable_sni")) {

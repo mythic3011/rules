@@ -428,7 +428,10 @@ test("converts real inputs, downloads policy YAML, clears and navigates without 
   expect(config["rule-providers"].Privacy_Guard_Classical.type).toBe("inline");
   expect(config["rule-providers"].Privacy_Guard_Classical.payload).toContain("DST-PORT,3478");
   expect(config["rule-providers"].Privacy_Guard_Classical.payload).toContain("DST-PORT,5349");
-  expect(config["rule-providers"].Privacy_Guard_Classical.payload).toContain("DOMAIN-KEYWORD,stun");
+  expect(config["rule-providers"].Privacy_Guard_Classical.payload).toEqual(
+    runtimeData.mihomoProfile["rule-providers"].Privacy_Guard_Classical.payload,
+  );
+  expect(config["rule-providers"].Privacy_Guard_Classical.payload).not.toContain("DOMAIN-KEYWORD,stun");
   expect(config.dns["use-system-hosts"]).toBe(false);
   expect(config.dns.nameserver.every((server) => server.startsWith("https://"))).toBe(true);
 

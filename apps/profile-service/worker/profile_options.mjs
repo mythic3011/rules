@@ -1,10 +1,21 @@
 import runtimeData from "./generated/runtime-data.mjs";
 import {
-  CUSTOM_RULE_PROVIDER_LIMITS,
   ProfileSpecError,
+  combineFilter,
+  getCatalogIndex,
+  negativeFilter,
+  positiveFilter,
+  ruleTarget,
+  ruleWithTarget,
+  splitRule,
+  splitTopLevelRule,
+  yamlRuleRef,
+} from "./policy-primitives.mjs";
+import {
+  CUSTOM_RULE_PROVIDER_LIMITS,
   normalizeProfileSpec,
   protectedRuleTargets,
-  resolveProfileSpec,
+  resolveNormalizedProfileSpec,
   serviceRouteGroupName,
 } from "./solver.mjs";
 
@@ -13,7 +24,7 @@ function clone(value) {
 }
 
 function profileTemplate(data, outputFormat, id) {
-  return data.templates?.find((item) => item.outputFormat === outputFormat && item.id === id);
+  return getCatalogIndex(data).templateFor(outputFormat, id);
 }
 
 export function getProfileOptions({ outputFormat, data = runtimeData } = {}) {
@@ -70,32 +81,6 @@ function groupName(data, key) {
   return data.groups?.[key];
 }
 
-function normalizedPattern(pattern) {
-  let body = pattern ?? "";
-  if (body.startsWith("(?i)")) body = body.slice(4);
-  if (body.startsWith("^")) body = body.slice(1);
-  if (body.endsWith("$")) body = body.slice(0, -1);
-  return body;
-}
-
-function negativeFilter(existing, terms) {
-  if (!terms.length) return existing;
-  const blocked = terms.map((term) => `(?:${term})`).join("|");
-  const body = normalizedPattern(existing);
-  return body
-    ? `(?i)^(?!.*(?:${blocked}))(?:${body})$`
-    : `(?i)^(?!.*(?:${blocked})).*$`;
-}
-
-function positiveFilter(existing, terms) {
-  if (!terms.length) return existing;
-  const allowed = terms.map((term) => `(?:${term})`).join("|");
-  const body = normalizedPattern(existing);
-  return body
-    ? `(?i)^(?=.*(?:${allowed}))(?:${body})$`
-    : `(?i)^(?=.*(?:${allowed})).*$`;
-}
-
 function unionFilter(existing, terms) {
   if (!terms.length) return existing;
   const patterns = [existing, ...terms].filter(Boolean).map((pattern) => pattern.replace(/^\(\?i\)/, ""));
@@ -112,43 +97,12 @@ function reorderChoices(choices, groupToRegion, order, removed) {
   return filtered.map((choice) => Object.hasOwn(groupToRegion, choice) ? regional[index++] : choice);
 }
 
-function splitRule(rule) {
-  if (typeof rule !== "string") return null;
-  const fields = rule.split(",");
-  const targetIndex = fields.at(-1)?.trim().toLowerCase() === "no-resolve"
-    ? fields.length - 2
-    : fields.length - 1;
-  return targetIndex > 0 ? { fields, targetIndex } : null;
-}
-
-function ruleTarget(rule) {
-  const parsed = splitRule(rule);
-  return parsed?.fields[parsed.targetIndex]?.trim().replace(/^['"]|['"]$/g, "") ?? null;
-}
-
-function ruleWithTarget(rule, target) {
-  const parsed = splitRule(rule);
-  if (!parsed) return rule;
-  parsed.fields[parsed.targetIndex] = target;
-  return parsed.fields.join(",");
-}
-
-function yamlRuleRef(rule) {
-  if (typeof rule !== "string") return null;
-  const fields = rule.split(",");
-  const kind = fields[0]?.trim().replace(/^['"]|['"]$/g, "").toUpperCase();
-  const value = fields[1]?.trim().replace(/^['"]|['"]$/g, "");
-  return kind && value ? `${kind}:${value}` : null;
-}
-
 function serviceGroups(data) {
   return (data.services ?? []).filter((service) => service.id && service.group);
 }
 
 function serviceGroupCatalog(data, outputFormat, baseProfile) {
-  return (data.serviceGroups ?? []).filter((group) => (
-    group.outputFormat === outputFormat && group.baseProfile === baseProfile
-  ));
+  return getCatalogIndex(data).serviceGroupsFor(outputFormat, baseProfile);
 }
 
 function serviceGroupRouteChoices(layout, data, failClosed, sourceByService, protectedGroup = false) {
@@ -177,9 +131,10 @@ function addScopedYamlRegionGroups(profile, resolved, data, regionIds) {
   for (const regionId of data.routableRegionOrder ?? []) {
     if (!active.has(regionId)) disabled.add(regionId);
   }
+  const { regionsById, regionIndexById } = getCatalogIndex(data);
   const blockedTerms = [...disabled]
     .sort()
-    .map((regionId) => data.regions.find((region) => region.id === regionId)?.terms)
+    .map((regionId) => regionsById.get(regionId)?.terms)
     .filter(Boolean);
   const provider = groups.find((group) => Array.isArray(group.use) && group.use.length)?.use;
   if (regionIds.length && !provider?.length) {
@@ -187,10 +142,10 @@ function addScopedYamlRegionGroups(profile, resolved, data, regionIds) {
   }
   const additions = [];
   const orderedRegionIds = [...new Set(regionIds)].sort((left, right) => (
-    data.regions.findIndex((region) => region.id === left) - data.regions.findIndex((region) => region.id === right)
+    (regionIndexById.get(left) ?? -1) - (regionIndexById.get(right) ?? -1)
   ));
   for (const regionId of orderedRegionIds) {
-    const region = data.regions.find((item) => item.id === regionId);
+    const region = regionsById.get(regionId);
     if (!region || typeof region.group !== "string" || typeof region.filterPattern !== "string") {
       throw new ProfileSpecError(`Service-scoped region metadata is unavailable: ${regionId}`, "invalid_profile_data");
     }
@@ -243,8 +198,9 @@ function applyYamlServiceGroupLayout(profile, resolved, data, services) {
     }
   }
 
+  const { regionsById } = getCatalogIndex(data);
   const regionIds = [...new Set(resolved.spec.serviceGroups.flatMap((group) => (
-    group.routes.filter((route) => data.regions.some((region) => region.id === route))
+    group.routes.filter((route) => regionsById.has(route))
   )))];
   addScopedYamlRegionGroups(profile, resolved, data, regionIds);
 
@@ -544,12 +500,19 @@ function providerNameAndPath(preferredName, providers, paths) {
 }
 
 function yamlRuleKind(rule) {
-  return rule.split(",", 1)[0].trim().toUpperCase();
+  const fields = splitTopLevelRule(rule);
+  return fields?.[0]?.trim().replace(/^['"]|['"]$/g, "").toUpperCase() ?? "";
 }
 
 function yamlRuleTarget(rule) {
-  const fields = rule.split(",");
-  return yamlRuleKind(rule) === "MATCH" ? fields[1]?.trim() : fields[2]?.trim();
+  const fields = splitTopLevelRule(rule);
+  if (!fields || fields.length < 2) return undefined;
+  const kind = fields[0].trim().replace(/^['"]|['"]$/g, "").toUpperCase();
+  if (kind === "MATCH") return fields[1]?.trim().replace(/^['"]|['"]$/g, "");
+  const targetIndex = fields.at(-1)?.trim().toLowerCase() === "no-resolve"
+    ? fields.length - 2
+    : fields.length - 1;
+  return targetIndex > 0 ? fields[targetIndex]?.trim().replace(/^['"]|['"]$/g, "") : undefined;
 }
 
 function applyCustomRuleProviders(profile, resolved, data) {
@@ -645,7 +608,7 @@ export function resolveOutputProfile({ outputFormat, spec = {}, data = runtimeDa
       "profile_template_unavailable",
     );
   }
-  const resolved = resolveProfileSpec(normalized, data, outputFormat);
+  const resolved = resolveNormalizedProfileSpec(normalized, data, outputFormat);
   const output = clone(profile);
 
   if (template.supportsProfileOptions) {

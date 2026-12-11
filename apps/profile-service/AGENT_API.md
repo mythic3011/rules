@@ -93,6 +93,9 @@ The catalog endpoint returns the catalog JSON object. Resolve returns the
 resolved spec, summary, and rendered INI. Create returns the profile ID and
 read/manage tokens. Managed GET returns the ID, revision, spec, summary, and
 updated time; managed PUT returns the ID, incremented revision, and saved spec.
+The PUT revision belongs to that write, even if another authorized update lands
+before its response is delivered. Writes use last-writer-wins behavior; a response
+does not guarantee that its revision is still the latest.
 Errors return JSON with an `error` code and may include a message. Clients
 should branch on the code and avoid logging credentials or capability tokens.
 
@@ -101,7 +104,11 @@ The read token is used in the existing OpenClash subscription contract:
 /p/<opaque-token>` redirects to that `.ini` URL. This profile service does not
 expose a YAML subscription endpoint.
 
-The CLI limits JSON input to 300,000 bytes and times out service requests after
-30 seconds. It does not print management credentials in errors, but command
+The CLI limits JSON input to 300,000 bytes, limits service responses to
+1,048,576 bytes, rejects redirects, and times out service requests after
+30 seconds. Configure the final service URL; a redirect cannot delegate a
+submitted profile to another endpoint. Use HTTPS for remote services: HTTP
+base URLs remain supported for explicitly trusted deployments and local development.
+It does not print management credentials in errors, but command
 logging or shell tracing may capture environment values; inject credentials
 through the host's secret environment mechanism.

@@ -4,7 +4,14 @@ import { createReadStream } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const MAX_INPUT_BYTES = 300_000;
+const MAX_RESPONSE_BYTES = 1_048_576;
 const REQUEST_TIMEOUT_MS = 30_000;
+
+class ResponseTooLargeError extends Error {
+  constructor() {
+    super(`Profile service response exceeds ${MAX_RESPONSE_BYTES} bytes`);
+  }
+}
 
 function usage() {
   return "Usage: node tools/profile-agent.mjs --base-url URL <catalog|resolve|create|get|update> [profile-id] [json-file|-]";
@@ -70,22 +77,57 @@ function parseArgs(args) {
   return { baseUrl: url.href.replace(/\/$/, ""), command, rest };
 }
 
+async function readResponse(response) {
+  if (Number(response.headers.get("content-length")) > MAX_RESPONSE_BYTES) {
+    await response.body?.cancel();
+    throw new ResponseTooLargeError();
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_RESPONSE_BYTES) {
+        await reader.cancel();
+        throw new ResponseTooLargeError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, size).toString("utf8");
+}
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
 async function request(baseUrl, path, { method = "GET", body, manageToken } = {}) {
+  const parsedBase = new URL(baseUrl);
+  if (manageToken && parsedBase.protocol !== "https:" && !LOOPBACK_HOSTS.has(parsedBase.hostname.toLowerCase())) {
+    throw new Error("Management credentials require HTTPS except for loopback URLs");
+  }
   const headers = { accept: "application/json" };
   if (body !== undefined) headers["content-type"] = "application/json";
   if (manageToken) headers.authorization = `Bearer ${manageToken}`;
   let response;
+  let text;
   try {
     response = await fetch(`${baseUrl}${path}`, {
       method,
+      redirect: "error",
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-  } catch {
+    text = await readResponse(response);
+  } catch (error) {
+    if (error instanceof ResponseTooLargeError) throw error;
     throw new Error("Profile service request failed");
   }
-  const text = await response.text();
   let result;
   try {
     result = JSON.parse(text);
@@ -109,7 +151,9 @@ export async function run(args, { env = process.env, stdin } = {}) {
   }
   if (command === "resolve" || command === "create") {
     if (rest.length > 1) throw new Error(usage());
-    const input = await (stdin && rest[0] === "-" ? stdin() : readJson(rest[0] ?? "-"));
+    const source = rest[0];
+    const useStdin = !source || source === "-";
+    const input = await (stdin && useStdin ? stdin() : readJson(source ?? "-"));
     const path = command === "resolve" ? "/api/v1/resolve" : "/api/v1/profiles";
     return request(baseUrl, path, { method: "POST", body: input });
   }
@@ -120,7 +164,8 @@ export async function run(args, { env = process.env, stdin } = {}) {
     if (!token) throw new Error("Set PROFILE_MANAGE_TOKEN in the environment");
     const path = `/api/v1/profiles/${encodeURIComponent(id)}`;
     if (command === "get") return request(baseUrl, path, { manageToken: token });
-    const input = await (stdin && source === "-" ? stdin() : readJson(source ?? "-"));
+    const useStdin = !source || source === "-";
+    const input = await (stdin && useStdin ? stdin() : readJson(source ?? "-"));
     return request(baseUrl, path, { method: "PUT", body: input, manageToken: token });
   }
   throw new Error(`Unknown command. ${usage()}`);

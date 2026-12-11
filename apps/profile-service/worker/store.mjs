@@ -64,20 +64,30 @@ export async function getManagedProfile(env, id, manageToken) {
     .first();
 }
 
-export async function updateManagedProfile(env, id, manageToken, spec) {
+export async function updateManagedProfile(env, id, manageToken, spec, { expectedRevision } = {}) {
   const db = requireDb(env);
   const hash = await sha256Hex(manageToken);
   const now = new Date().toISOString();
-  const result = await db
+  if (expectedRevision !== undefined) {
+    return db
+      .prepare(
+        `UPDATE profiles
+         SET spec_json = ?, revision = revision + 1, updated_at = ?
+         WHERE id = ? AND manage_token_hash = ? AND revision = ?
+         RETURNING id, spec_json, revision, created_at, updated_at`,
+      )
+      .bind(JSON.stringify(spec), now, id, hash, expectedRevision)
+      .first();
+  }
+  return db
     .prepare(
       `UPDATE profiles
        SET spec_json = ?, revision = revision + 1, updated_at = ?
-       WHERE id = ? AND manage_token_hash = ?`,
+       WHERE id = ? AND manage_token_hash = ?
+       RETURNING id, spec_json, revision, created_at, updated_at`,
     )
     .bind(JSON.stringify(spec), now, id, hash)
-    .run();
-  if (!result?.meta?.changes) return null;
-  return getManagedProfile(env, id, manageToken);
+    .first();
 }
 
 export async function rotateReadToken(env, id, manageToken) {

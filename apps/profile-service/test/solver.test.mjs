@@ -356,7 +356,8 @@ test("disabling Claude denies compiler-propagated payload refs and preserves acc
   const service = runtimeData.services.find((item) => item.id === serviceId);
   assert.ok(service);
   assert.ok(service.ruleRefs.some((ref) => ref.iniValue.includes("AI_Claude_Classical")));
-  assert.ok(service.ruleRefs.some((ref) => ref.iniKind === "geosite" && ref.iniValue === "category-ntp"));
+  assert.ok(service.ruleRefs.some((ref) => ref.iniKind === "geosite" && ref.iniValue === "anthropic"));
+  assert.equal(service.ruleRefs.some((ref) => ref.iniKind === "geosite" && ref.iniValue === "category-ntp"), false);
 
   const { plan } = solveSubconverterPlan({ disabledServices: [serviceId] });
   const disabledRefs = new Set(service.ruleRefs.map((ref) => JSON.stringify([ref.iniKind, ref.iniValue])));
@@ -407,7 +408,8 @@ test("custom INI providers follow privacy and account guards before generic GEOI
   const claudeRuleRefs = new Set(claude.ruleRefs.map((reference) => JSON.stringify([reference.iniKind, reference.iniValue])));
 
   assert.ok(adblockIndex > rules.findIndex((rule) => rule.url === privacyUrl));
-  assert.ok(claudeRuleRefs.has(JSON.stringify(["geosite", "category-ntp"])));
+  assert.ok(claudeRuleRefs.has(JSON.stringify(["geosite", "anthropic"])));
+  assert.equal(claudeRuleRefs.has(JSON.stringify(["geosite", "category-ntp"])), false);
   assert.ok([...claudeRuleRefs].every((reference) => {
     const [kind, value] = JSON.parse(reference);
     return rules.findIndex((rule) => JSON.stringify([rule.kind, rule.url ?? rule.value]) === JSON.stringify([kind, value])) < adblockIndex;
@@ -506,4 +508,38 @@ test("worker renderer matches Python compiler parity fixtures", () => {
     const hash = createHash("sha256").update(body).digest("hex");
     assert.equal(hash, fixture.customBodySha256, name);
   }
+});
+
+test("customRuleProviders blocks loopback, private, link-local, metadata IPs, and non-443 ports", () => {
+  for (const blockedUrl of [
+    "https://127.0.0.1/rules.yaml",
+    "https://10.0.0.1/rules.yaml",
+    "https://169.254.169.254/latest/meta-data",
+    "https://192.168.1.1/rules.yaml",
+    "https://[::1]/rules.yaml",
+    "https://[fe80::1]/rules.yaml",
+    "https://[::ffff:127.0.0.1]/rules.yaml",
+    "https://localhost/rules.yaml",
+    "https://rules.local/rules.yaml",
+    "https://rules.example:8443/rules.yaml",
+  ]) {
+    assert.throws(
+      () => normalizeProfileSpec({
+        customRuleProviders: [{ url: blockedUrl, behavior: "domain", target: "proxy" }],
+      }),
+      (error) => error instanceof ProfileSpecError && error.code === "invalid_custom_rule_provider_url",
+      blockedUrl,
+    );
+  }
+});
+
+test("disabled region exclusion in only-mode and unanchored filter still matches realistic node names", () => {
+  const { plan } = solveSubconverterPlan({ disabledNodeRegions: ["hk"] });
+  const manual = plan.sections
+    .flatMap((section) => section.type === "groups" ? section.groups : [])
+    .find((group) => group.name === runtimeData.groups.manual);
+  assert.ok(manual);
+  const rx = new RegExp(manual.filterPattern.replace(/\(\?i\)/gu, ""), "i");
+  assert.equal(rx.test("🇺🇸 US-01 Seattle"), true);
+  assert.equal(rx.test("🇭🇰 HKG-02 BGP"), false);
 });

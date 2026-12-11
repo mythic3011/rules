@@ -166,8 +166,8 @@ async function save() {
   }
 }
 
-async function loadManagedIfPresent() {
-  if (location.pathname !== "/manage") return;
+async function fetchManagedRecord() {
+  if (location.pathname !== "/manage") return null;
   const id = new URL(location.href).searchParams.get("id");
   const fragmentToken = location.hash.slice(1);
   if (id && fragmentToken) {
@@ -175,21 +175,31 @@ async function loadManagedIfPresent() {
     history.replaceState(null, "", `${location.pathname}?id=${encodeURIComponent(id)}`);
   }
   const token = fragmentToken || (id ? sessionStorage.getItem(`profile-manage:${id}`) : null);
-  if (!id || !token) {
-    setStatus(translate("missingManagement"), true);
-    return;
-  }
+  if (!id || !token) return { missing: true };
   try {
     const result = await api(`/api/v1/profiles/${encodeURIComponent(id)}`, {
       headers: { authorization: `Bearer ${token}` },
     });
-    state.managed = { id, token };
-    await state.options.applySpec(result.spec);
-    setButtonTranslation($("save"), "saveChanges");
-    setStatus(translate("loadedRevision", { revision: result.revision }));
+    return { id, token, result };
   } catch (error) {
-    setStatus(error.message, true);
+    return { error };
   }
+}
+
+async function applyManagedRecord(managed) {
+  if (!managed) return;
+  if (managed.missing) {
+    setStatus(translate("missingManagement"), true);
+    return;
+  }
+  if (managed.error) {
+    setStatus(managed.error.message, true);
+    return;
+  }
+  state.managed = { id: managed.id, token: managed.token };
+  await state.options.applySpec(managed.result.spec);
+  setButtonTranslation($("save"), "saveChanges");
+  setStatus(translate("loadedRevision", { revision: managed.result.revision }));
 }
 
 function reportLanguageError(error) {
@@ -199,6 +209,10 @@ function reportLanguageError(error) {
 }
 
 async function init() {
+  const catalogPromise = api("/api/v1/catalog");
+  catalogPromise.catch(() => {});
+  const managedPromise = fetchManagedRecord();
+  managedPromise.catch(() => {});
   try {
     await setupLanguagePicker(document, () => state.options?.setLanguage(), reportLanguageError);
   } catch (error) {
@@ -206,7 +220,7 @@ async function init() {
     return;
   }
   try {
-    state.catalog = await api("/api/v1/catalog");
+    state.catalog = await catalogPromise;
     state.options = mountProfileOptions({
       root: $("profile-options"),
       catalog: state.catalog,
@@ -234,7 +248,7 @@ async function init() {
         }
       });
     }
-    await loadManagedIfPresent();
+    await applyManagedRecord(await managedPromise);
   } catch (error) {
     setStatus(error.message, true);
   }

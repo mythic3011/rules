@@ -1,4 +1,15 @@
 import runtimeData from "./generated/runtime-data.mjs";
+import {
+  ProfileSpecError,
+  buildRegionAliasMap,
+  combineFilter,
+  dedupe,
+  getCatalogIndex,
+  iniRuleReference,
+  negativeFilter,
+  normalizeAlias,
+  positiveFilter,
+} from "./policy-primitives.mjs";
 
 export const CUSTOM_RULE_PROVIDER_LIMITS = Object.freeze({
   maxProviders: 10,
@@ -7,66 +18,19 @@ export const CUSTOM_RULE_PROVIDER_LIMITS = Object.freeze({
 
 const CUSTOM_RULE_PROVIDER_UNSAFE_URL_RE = /[,`\\\s\p{Cc}\u2028\u2029]/u;
 
-export class ProfileSpecError extends Error {
-  constructor(message, code = "invalid_profile_spec") {
-    super(message);
-    this.name = "ProfileSpecError";
-    this.code = code;
-  }
-}
-
-function normalizeAlias(value) {
-  return String(value ?? "")
-    .trim()
-    .toLocaleLowerCase("en-US")
-    .normalize("NFKC")
-    .replace(/[^\p{L}\p{N}]+/gu, "");
-}
-
-function dedupe(values) {
-  const seen = new Set();
-  const out = [];
-  for (const value of values) {
-    if (seen.has(value)) continue;
-    seen.add(value);
-    out.push(value);
-  }
-  return out;
-}
-
-export function buildRegionAliasMap(data = runtimeData) {
-  const aliases = new Map();
-  for (const region of data.regions) {
-    const values = [region.id, region.name, ...region.countryCodes, ...region.aliases];
-    for (const value of values) {
-      const key = normalizeAlias(value);
-      if (!key) continue;
-      const existing = aliases.get(key);
-      if (existing && existing !== region.id) {
-        throw new ProfileSpecError(`Ambiguous region alias: ${value}`);
-      }
-      aliases.set(key, region.id);
-    }
-  }
-  return aliases;
-}
-
-// Catalog objects are treated as immutable after the first lookup.
-const regionAliasMaps = new WeakMap();
-
-function regionAliases(data) {
-  let aliases = regionAliasMaps.get(data);
-  if (!aliases) {
-    aliases = buildRegionAliasMap(data);
-    regionAliasMaps.set(data, aliases);
-  }
-  return aliases;
-}
+export {
+  ProfileSpecError,
+  buildRegionAliasMap,
+  combineFilter,
+  getCatalogIndex,
+  negativeFilter,
+  positiveFilter,
+};
 
 export function canonicalizeRegion(value, data = runtimeData) {
   const key = normalizeAlias(value);
   if (!key) throw new ProfileSpecError("Region value cannot be empty", "empty_region");
-  const region = regionAliases(data).get(key);
+  const region = getCatalogIndex(data).regionAliases.get(key);
   if (!region) throw new ProfileSpecError(`Unknown region: ${value}`, "unknown_region");
   return region;
 }
@@ -82,10 +46,7 @@ function canonicalizeServices(values, data, field, outputFormat) {
   if (!Array.isArray(values)) {
     throw new ProfileSpecError(`${field} must be an array`, "invalid_option_list");
   }
-  const services = data.services ?? [];
-  const known = new Set(services
-    .filter((service) => Array.isArray(service.outputFormats) && service.outputFormats.includes(outputFormat))
-    .map((service) => service.id));
+  const { serviceIds: known } = getCatalogIndex(data).servicesForFormat(outputFormat);
   return dedupe(values.map((value) => {
     if (typeof value !== "string" || !value.trim()) {
       throw new ProfileSpecError("Service IDs must be non-empty strings", "invalid_service");
@@ -96,6 +57,100 @@ function canonicalizeServices(values, data, field, outputFormat) {
     }
     return serviceId;
   }));
+}
+
+const BLOCKED_CUSTOM_RULE_HOSTS = new Set(["localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"]);
+const BLOCKED_CUSTOM_RULE_SUFFIXES = [".localhost", ".local", ".internal", ".arpa"];
+
+function parseIpv4Quad(host) {
+  const parts = host.split(".");
+  if (parts.length !== 4) return null;
+  const octets = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/u.test(part)) return null;
+    const value = Number(part);
+    if (!Number.isInteger(value) || value < 0 || value > 255) return null;
+    octets.push(value);
+  }
+  return octets;
+}
+
+function isBlockedIpv4(octets) {
+  const [a, b, c] = octets;
+  return (
+    a === 0
+    || a === 10
+    || (a === 100 && b >= 64 && b <= 127)
+    || a === 127
+    || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 0 && (c === 0 || c === 2))
+    || (a === 192 && b === 168)
+    || (a === 198 && (b === 18 || b === 19))
+    || (a === 198 && b === 51 && c === 100)
+    || (a === 203 && b === 0 && c === 113)
+    || a >= 224
+  );
+}
+
+function parseIpv6Words(host) {
+  const parts = host.split("::");
+  if (parts.length > 2) return null;
+  const parseSide = (text) => {
+    if (!text) return [];
+    const tokens = text.split(":");
+    const words = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (i === tokens.length - 1 && token.includes(".")) {
+        const ipv4 = parseIpv4Quad(token);
+        if (!ipv4) return null;
+        words.push((ipv4[0] << 8) | ipv4[1], (ipv4[2] << 8) | ipv4[3]);
+      } else if (/^[0-9a-f]{1,4}$/u.test(token)) {
+        words.push(Number.parseInt(token, 16));
+      } else {
+        return null;
+      }
+    }
+    return words;
+  };
+  const head = parseSide(parts[0]);
+  if (!head) return null;
+  if (parts.length === 1) return head.length === 8 ? head : null;
+  const tail = parseSide(parts[1]);
+  if (!tail) return null;
+  const missing = 8 - head.length - tail.length;
+  if (missing < 1) return null;
+  return [...head, ...Array(missing).fill(0), ...tail];
+}
+
+function isBlockedIpv6(host) {
+  const zoneIndex = host.indexOf("%");
+  const clean = zoneIndex >= 0 ? host.slice(0, zoneIndex) : host;
+  const words = parseIpv6Words(clean);
+  if (!words) return true;
+  if (words.slice(0, 7).every((w) => w === 0) && (words[7] === 0 || words[7] === 1)) return true;
+  if ((words[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+  if ((words[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((words[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 deprecated site-local
+  if ((words[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  if (words[0] === 0x0100 && words.slice(1, 4).every((w) => w === 0)) return true; // 100::/64 discard
+  if (words[0] === 0x2001 && words[1] === 0x0db8) return true; // 2001:db8::/32 documentation
+  if (words[0] === 0x0064 && (words[1] === 0xff9b || words[1] === 0x00ff)) return true; // NAT64
+  if (words.slice(0, 5).every((w) => w === 0) && words[5] === 0xffff) {
+    return isBlockedIpv4([words[6] >> 8, words[6] & 0xff, words[7] >> 8, words[7] & 0xff]);
+  }
+  return false;
+}
+
+function isBlockedCustomRuleHost(hostname) {
+  const host = hostname.toLowerCase().replace(/\.$/u, "").replace(/^\[|\]$/gu, "");
+  if (!host || BLOCKED_CUSTOM_RULE_HOSTS.has(host)) return true;
+  if (BLOCKED_CUSTOM_RULE_SUFFIXES.some((suffix) => host.endsWith(suffix))) return true;
+  const ipv4 = parseIpv4Quad(host);
+  if (ipv4) return isBlockedIpv4(ipv4);
+  if (host.includes(":")) return isBlockedIpv6(host);
+  return false;
 }
 
 function normalizeCustomRuleProviders(values) {
@@ -136,8 +191,10 @@ function normalizeCustomRuleProviders(values) {
     if (
       parsedUrl.protocol !== "https:" || !parsedUrl.hostname || parsedUrl.username || parsedUrl.password
       || parsedUrl.hash || typeof authority !== "string" || authority.includes("@")
+      || (parsedUrl.port && parsedUrl.port !== "443")
+      || isBlockedCustomRuleHost(parsedUrl.hostname)
     ) {
-      throw new ProfileSpecError(`${at}.url must be HTTPS without credentials or a fragment`, "invalid_custom_rule_provider_url");
+      throw new ProfileSpecError(`${at}.url must use a public HTTPS host without credentials or a fragment`, "invalid_custom_rule_provider_url");
     }
     if (behavior !== "classical" && behavior !== "domain") {
       throw new ProfileSpecError(`${at}.behavior must be classical or domain`, "invalid_custom_rule_provider");
@@ -190,7 +247,8 @@ function serviceGroupCatalog(data, outputFormat, baseProfile, profile) {
   if (!Array.isArray(data.serviceGroups)) {
     throw new ProfileSpecError("Service group metadata is unavailable", "invalid_profile_data");
   }
-  const catalog = metadataServiceGroups(data, outputFormat, baseProfile);
+  const index = getCatalogIndex(data);
+  const catalog = index.serviceGroupsFor(outputFormat, baseProfile);
   if (!catalog.length) {
     throw new ProfileSpecError("Service group metadata is unavailable for this output format", "invalid_profile_data");
   }
@@ -205,21 +263,14 @@ function serviceGroupCatalog(data, outputFormat, baseProfile, profile) {
     throw new ProfileSpecError("Service group registry metadata is invalid", "invalid_profile_data");
   }
 
-  const services = (data.services ?? []).filter((service) => (
-    Array.isArray(service.outputFormats) && service.outputFormats.includes(outputFormat)
-  ));
-  const knownServices = new Set(services.map((service) => service.id));
-  const knownRegions = new Set((data.regions ?? []).map((region) => region.id));
+  const { services, serviceIds: knownServices } = index.servicesForFormat(outputFormat);
+  const knownRegions = index.regionsById;
   const specialRoutes = new Set(Object.keys(data.serviceGroupRouteLabels ?? {}));
   const serviceSource = new Map();
   const protectedEntries = [];
   const sourceNames = new Set();
   const definedGroupNames = outputFormat === "ini"
-    ? new Set((data.plan?.sections ?? []).flatMap((section) => (
-      section.type === "groups"
-        ? section.groups.map((group) => group.name)
-        : section.type === "selectors" ? section.selectors.map((selector) => selector.group.name) : []
-    )))
+    ? index.iniPlanGroupNames
     : new Set((profile?.["proxy-groups"] ?? []).map((group) => group.name));
   for (const entry of catalog) {
     if (
@@ -278,7 +329,7 @@ function serviceGroupCatalog(data, outputFormat, baseProfile, profile) {
 export function serviceRouteGroupName(route, data = runtimeData) {
   const registeredLabel = data.serviceGroupRouteLabels?.[route];
   if (typeof registeredLabel === "string" && registeredLabel) return registeredLabel;
-  return data.regions?.find((region) => region.id === route)?.group;
+  return getCatalogIndex(data).regionsById.get(route)?.group;
 }
 
 function reservedServiceGroupNames(data, profile, sourceNames) {
@@ -459,12 +510,6 @@ function normalizeServiceGroups(input, data, outputFormat, baseProfile, profile)
   return normalized;
 }
 
-function iniRuleReference(rule) {
-  const value = rule?.iniValue;
-  if (typeof rule?.iniKind !== "string" || typeof value !== "string" || !value) return null;
-  return JSON.stringify([rule.iniKind, value]);
-}
-
 function serviceIniRuleOwners(data) {
   const owners = new Map();
   for (const service of data.services ?? []) {
@@ -482,7 +527,7 @@ function serviceIniRuleOwners(data) {
 
 function validateServiceRuleOwnership(disabledServices, data) {
   const disabled = new Set(disabledServices);
-  for (const owners of serviceIniRuleOwners(data).values()) {
+  for (const owners of getCatalogIndex(data).iniRuleOwners.values()) {
     const disabledOwners = [...owners].filter((serviceId) => disabled.has(serviceId));
     const enabledOwners = [...owners].filter((serviceId) => !disabled.has(serviceId));
     if (disabledOwners.length && enabledOwners.length) {
@@ -496,9 +541,7 @@ function validateServiceRuleOwnership(disabledServices, data) {
 }
 
 function templateFor(data, outputFormat, baseProfile) {
-  const template = data.templates?.find(
-    (item) => item.outputFormat === outputFormat && item.id === baseProfile,
-  );
+  const template = getCatalogIndex(data).templateFor(outputFormat, baseProfile);
   if (template) return template;
   if (outputFormat === "ini" && !data.templates && data.baseProfiles?.some((item) => item.id === baseProfile)) {
     return { id: baseProfile, outputFormat: "ini", supportsProfileOptions: true };
@@ -506,28 +549,30 @@ function templateFor(data, outputFormat, baseProfile) {
   return null;
 }
 
+const ALLOWED_OUTPUT_FORMATS = new Set(["ini", "yaml"]);
+const ALLOWED_SPEC_FIELDS = new Set([
+  "schemaVersion",
+  "baseProfile",
+  "disabledNodeRegions",
+  "onlyNodeRegions",
+  "preferredNodeRegions",
+  "disabledServices",
+  "preferredServices",
+  "allowDirect",
+  "failClosed",
+  "language",
+  "serviceGroups",
+  "adblock",
+  "customRuleProviders",
+]);
+
 export function normalizeProfileSpec(input, data = runtimeData, outputFormat = "ini") {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new ProfileSpecError("Profile spec must be an object");
   }
 
-  const allowed = new Set([
-    "schemaVersion",
-    "baseProfile",
-    "disabledNodeRegions",
-    "onlyNodeRegions",
-    "preferredNodeRegions",
-    "disabledServices",
-    "preferredServices",
-    "allowDirect",
-    "failClosed",
-    "language",
-    "serviceGroups",
-    "adblock",
-    "customRuleProviders",
-  ]);
   for (const key of Object.keys(input)) {
-    if (!allowed.has(key)) {
+    if (!ALLOWED_SPEC_FIELDS.has(key)) {
       throw new ProfileSpecError(`Unknown profile field: ${key}`, "unknown_profile_field");
     }
   }
@@ -537,7 +582,7 @@ export function normalizeProfileSpec(input, data = runtimeData, outputFormat = "
   }
 
   const baseProfile = input.baseProfile ?? "ai-balanced";
-  if (!new Set(["ini", "yaml"]).has(outputFormat)) {
+  if (!ALLOWED_OUTPUT_FORMATS.has(outputFormat)) {
     throw new ProfileSpecError(`Unsupported output format: ${outputFormat}`, "unknown_output_format");
   }
   const template = templateFor(data, outputFormat, baseProfile);
@@ -624,10 +669,9 @@ export function normalizeProfileSpec(input, data = runtimeData, outputFormat = "
   return spec;
 }
 
-export function resolveProfileSpec(input, data = runtimeData, outputFormat = "ini") {
-  const spec = normalizeProfileSpec(input, data, outputFormat);
-  const routable = [...data.routableRegionOrder];
-  const routableSet = new Set(routable);
+export function resolveNormalizedProfileSpec(spec, data = runtimeData, _outputFormat = "ini") {
+  const routable = [...(data.routableRegionOrder ?? [])];
+  const routableSet = getCatalogIndex(data).routableSet;
 
   const invalidOnly = spec.onlyNodeRegions.filter((region) => !routableSet.has(region));
   if (invalidOnly.length) {
@@ -696,28 +740,8 @@ export function resolveProfileSpec(input, data = runtimeData, outputFormat = "in
   };
 }
 
-function negativeFilter(existing, blockedTerms) {
-  if (!blockedTerms.length) return existing;
-  const blocked = blockedTerms.map((term) => `(?:${term})`).join("|");
-  if (!existing) return `(?i)^(?!.*(?:${blocked})).*$`;
-
-  let body = existing;
-  if (body.startsWith("(?i)")) body = body.slice(4);
-  if (body.startsWith("^")) body = body.slice(1);
-  if (body.endsWith("$")) body = body.slice(0, -1);
-  return `(?i)^(?!.*(?:${blocked}))(?:${body})$`;
-}
-
-function positiveFilter(existing, allowedTerms) {
-  if (!allowedTerms.length) return existing;
-  const allowed = allowedTerms.map((term) => `(?:${term})`).join("|");
-  if (!existing) return `(?i)^(?=.*(?:${allowed})).*$`;
-
-  let body = existing;
-  if (body.startsWith("(?i)")) body = body.slice(4);
-  if (body.startsWith("^")) body = body.slice(1);
-  if (body.endsWith("$")) body = body.slice(0, -1);
-  return `(?i)^(?=.*(?:${allowed}))(?:${body})$`;
+export function resolveProfileSpec(input, data = runtimeData, outputFormat = "ini") {
+  return resolveNormalizedProfileSpec(normalizeProfileSpec(input, data, outputFormat), data, outputFormat);
 }
 
 function reorderCandidates(candidates, groupToRegion, activeOrder, removedGroups) {
@@ -803,11 +827,7 @@ function planRuleLocations(plan) {
 }
 
 export function protectedRuleTargets(data) {
-  return new Set([
-    data.accountProtection?.protectedGroup,
-    data.groups?.["high-risk-account"],
-    ...(data.serviceGroups ?? []).filter((group) => group?.protected).map((group) => group.name),
-  ].filter((value) => typeof value === "string" && value));
+  return getCatalogIndex(data).protectedTargets;
 }
 
 function insertIniCustomRules(plan, rules, data) {
@@ -860,12 +880,13 @@ function addScopedIniRegionGroups(plan, regionIds, data, blockedTerms) {
     if (section.type === "selectors") for (const selector of section.selectors) knownGroupNames.add(selector.group.name);
   }
   const regionalSection = plan.sections.find((section) => section.role === "automatic-region-groups" && section.type === "groups");
+  const { regionsById, regionIndexById } = getCatalogIndex(data);
   const orderedRegionIds = [...new Set(regionIds)].sort((left, right) => (
-    data.regions.findIndex((region) => region.id === left) - data.regions.findIndex((region) => region.id === right)
+    (regionIndexById.get(left) ?? -1) - (regionIndexById.get(right) ?? -1)
   ));
   const additions = [];
   for (const regionId of orderedRegionIds) {
-    const region = data.regions.find((entry) => entry.id === regionId);
+    const region = regionsById.get(regionId);
     if (!region || typeof region.group !== "string" || typeof region.filterPattern !== "string") {
       throw new ProfileSpecError(`Service-scoped region metadata is unavailable: ${regionId}`, "invalid_profile_data");
     }
@@ -947,9 +968,8 @@ function applyIniServiceGroups(plan, resolved, data, blockedTerms) {
     }
   }
 
-  const neededRegions = layouts.flatMap((group) => group.routes.filter((route) => (
-    data.regions.some((region) => region.id === route)
-  )));
+  const { regionsById } = getCatalogIndex(data);
+  const neededRegions = layouts.flatMap((group) => group.routes.filter((route) => regionsById.has(route)));
   addScopedIniRegionGroups(plan, [...new Set(neededRegions)], data, blockedTerms);
 
   for (const section of plan.sections) {
@@ -1004,14 +1024,14 @@ function applyIniServiceGroups(plan, resolved, data, blockedTerms) {
   };
 }
 
-export function solveSubconverterPlan(input, data = runtimeData) {
-  const resolved = resolveProfileSpec(input, data);
+export function solvePlanFromResolved(resolved, data = runtimeData) {
   if (resolved.spec.baseProfile !== "ai-balanced") {
     throw new ProfileSpecError(
       `The INI policy solver only renders the ai-balanced profile: ${resolved.spec.baseProfile}`,
       "static_template_not_supported_by_solver",
     );
   }
+  const catalogIndex = getCatalogIndex(data);
   const plan = structuredClone(data.plan);
   const activeSet = new Set(resolved.activeRegionIds);
 
@@ -1028,7 +1048,7 @@ export function solveSubconverterPlan(input, data = runtimeData) {
   for (const region of data.routableRegionOrder) {
     if (!activeSet.has(region)) effectiveDisabled.add(region);
   }
-  const regionById = new Map(data.regions.map((region) => [region.id, region]));
+  const regionById = catalogIndex.regionsById;
   const blockedTerms = [...effectiveDisabled]
     .sort()
     .map((region) => regionById.get(region)?.terms)
@@ -1040,9 +1060,7 @@ export function solveSubconverterPlan(input, data = runtimeData) {
   const customServiceLayout = applyIniServiceGroups(plan, resolved, data, blockedTerms);
 
   const orderingGroups = { ...data.regionGroups, ...data.stableRegionGroups };
-  const iniServices = (data.services ?? []).filter(
-    (service) => Array.isArray(service.outputFormats) && service.outputFormats.includes("ini"),
-  );
+  const { services: iniServices } = catalogIndex.servicesForFormat("ini");
   const serviceGroups = new Map(iniServices.map((service) => [
     service.id,
     customServiceLayout ? customServiceLayout.groupForService.get(service.id) : service.group,
@@ -1076,7 +1094,7 @@ export function solveSubconverterPlan(input, data = runtimeData) {
   }
   const reject = accountProtection.rejectGroup ?? data.groups.reject;
   const disabledRuleRefs = new Set(
-    [...serviceIniRuleOwners(data)]
+    [...catalogIndex.iniRuleOwners]
       .filter(([, owners]) => [...owners].some((serviceId) => disabledServices.has(serviceId)))
       .map(([reference]) => reference),
   );
@@ -1167,13 +1185,17 @@ export function solveSubconverterPlan(input, data = runtimeData) {
           selector.group.candidates = rejectFirst(candidates);
         }
       }
+      const selectorNames = new Set(section.selectors.map((selector) => selector.group.name));
       const preferredGroups = customServiceLayout ? [] : resolved.preferredServiceIds
         .map((id) => serviceGroups.get(id))
-        .filter((group) => group && section.selectors.some((selector) => selector.group.name === group));
+        .filter((group) => group && selectorNames.has(group));
       if (preferredGroups.length) {
         const byName = new Map(section.selectors.map((selector) => [selector.group.name, selector]));
         const orderedNames = [...new Set(preferredGroups)];
-        orderedNames.push(...[...byName.keys()].filter((name) => !orderedNames.includes(name)));
+        const orderedSet = new Set(orderedNames);
+        for (const name of byName.keys()) {
+          if (!orderedSet.has(name)) orderedNames.push(name);
+        }
         section.selectors = orderedNames.map((name) => byName.get(name));
       }
       continue;
@@ -1256,8 +1278,12 @@ export function solveSubconverterPlan(input, data = runtimeData) {
   return { resolved, plan };
 }
 
+export function solveSubconverterPlan(input, data = runtimeData) {
+  return solvePlanFromResolved(resolveProfileSpec(input, data), data);
+}
+
 export function summarizeResolvedProfile(resolved, data = runtimeData) {
-  const byId = new Map(data.regions.map((region) => [region.id, region]));
+  const byId = getCatalogIndex(data).regionsById;
   return {
     baseProfile: resolved.spec.baseProfile,
     activeRegions: resolved.activeRegionIds.map((id) => ({ id, name: byId.get(id)?.name ?? id })),

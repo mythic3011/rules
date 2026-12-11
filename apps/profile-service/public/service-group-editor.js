@@ -19,17 +19,23 @@ export function mountServiceGroupEditor({
 }) {
   const document = root.ownerDocument;
   const policiesByService = new Map(groups.flatMap((item) => item.serviceIds.map((id) => [id, item])));
+  const policyById = new Map(groups.map((policy) => [policy.id, policy]));
+  const serviceById = new Map(services.map((service) => [service.id, service]));
   const byRegion = new Map(regions.map((region) => [region.id, region]));
+  const protectedPolicyIds = new Set(groups.filter((policy) => policy.protected).map((policy) => policy.id));
+  const protectedServiceIds = new Set(groups.filter((policy) => policy.protected).flatMap((policy) => policy.serviceIds));
+  const policyAllowedRouteSets = new Map(groups.map((policy) => [policy.id, new Set(policy.allowedRoutes)]));
+  const allPolicyRoutes = [...new Set(groups.flatMap((policy) => policy.allowedRoutes))];
   const disabled = new Set(disabledRegions);
   const only = new Set(onlyRegions);
   const reserved = new Set(reservedNames);
-  const isProtected = (item) => groups.some((policy) => policy.protected
-    && (policy.id === item.id || item.serviceIds.some((id) => policy.serviceIds.includes(id))));
+  const isProtected = (item) => protectedPolicyIds.has(item.id)
+    || item.serviceIds.some((id) => protectedServiceIds.has(id));
   const allowedRoutes = (item) => {
     const policies = item.serviceIds.map((id) => policiesByService.get(id)).filter(Boolean);
-    const choices = policies[0]?.allowedRoutes ?? [...new Set(groups.flatMap((policy) => policy.allowedRoutes))];
+    const choices = policies[0]?.allowedRoutes ?? allPolicyRoutes;
     const defaults = new Set(policies.map((policy) => policy.defaultRouteGroup));
-    return choices.filter((route) => policies.every((policy) => policy.allowedRoutes.includes(route))
+    return choices.filter((route) => policies.every((policy) => policyAllowedRouteSets.get(policy.id)?.has(route))
       && (route !== "default" || defaults.size <= 1));
   };
   const globallyAllowed = (route) => {
@@ -45,12 +51,19 @@ export function mountServiceGroupEditor({
       ? ["reject", ...routes.filter((route) => route !== "reject")]
       : routes };
   });
+  const ownerByServiceId = new Map();
+  for (const item of layout) {
+    for (const serviceId of item.serviceIds) ownerByServiceId.set(serviceId, item);
+  }
   const group = layout.find((item) => item.id === selectedGroup) ?? layout[0];
   const locked = group && isProtected(group);
   const rejectLocked = locked || failClosed === true;
-  const permitted = (route) => group && allowedRoutes(group).includes(route) && globallyAllowed(route);
+  const groupAllowedRouteSet = group ? new Set(allowedRoutes(group)) : new Set();
+  const groupServiceSet = new Set(group?.serviceIds ?? []);
+  const permitted = (route) => Boolean(group) && groupAllowedRouteSet.has(route) && globallyAllowed(route);
   const routes = (group?.routes ?? []).filter(permitted);
   const exits = routes.filter((route) => route !== "reject");
+  const exitsSet = new Set(exits);
   const startBlocked = rejectLocked || routes[0] === "reject";
   const routeName = (route) => {
     const region = byRegion.get(route);
@@ -59,9 +72,13 @@ export function mountServiceGroupEditor({
       ? `${route.toUpperCase()} · ${translateCatalogLabel("regionNames", route, region.name)}`
       : translate(`route${route[0].toUpperCase()}${route.slice(1)}`);
   };
-  const groupName = (item) => groups.some((policy) => policy.id === item.id && policy.name === item.name)
-    ? translateCatalogLabel("serviceGroupNames", item.id, translateCatalogLabel("serviceNames", item.id, item.name)) : item.name;
-  const serviceName = (id) => translateCatalogLabel("serviceNames", id, services.find((service) => service.id === id)?.name ?? id);
+  const groupName = (item) => {
+    const policy = policyById.get(item.id);
+    return policy && policy.name === item.name
+      ? translateCatalogLabel("serviceGroupNames", item.id, translateCatalogLabel("serviceNames", item.id, item.name))
+      : item.name;
+  };
+  const serviceName = (id) => translateCatalogLabel("serviceNames", id, serviceById.get(id)?.name ?? id);
   const label = (tag, text, className) => {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -137,7 +154,8 @@ export function mountServiceGroupEditor({
     const policy = policiesByService.get(id);
     if (!group || !policy || policy.protected || locked) return;
     const serviceIds = [...new Set([...group.serviceIds, id])];
-    if (routes.some((route) => !allowedRoutes({ ...group, serviceIds }).includes(route))) {
+    const nextAllowed = new Set(allowedRoutes({ ...group, serviceIds }));
+    if (routes.some((route) => !nextAllowed.has(route))) {
       status.textContent = translate("incompatibleGroupRoutes");
       return;
     }
@@ -315,11 +333,11 @@ export function mountServiceGroupEditor({
     servicePalette.append(label("summary", translate("addGroupServices")));
     const choices = document.createElement("div");
     choices.className = "group-service-choices";
-    dropTarget(choices, SERVICE_DRAG_TYPE, (id) => group.serviceIds.includes(id), unassignService);
+    dropTarget(choices, SERVICE_DRAG_TYPE, (id) => groupServiceSet.has(id), unassignService);
     for (const service of services) {
-      if (policiesByService.get(service.id)?.protected || group.serviceIds.includes(service.id)) continue;
+      if (protectedServiceIds.has(service.id) || groupServiceSet.has(service.id)) continue;
       const add = button(serviceName(service.id), () => moveService(service.id), `group-service-available-${service.id}`);
-      const owner = layout.find((item) => item.serviceIds.includes(service.id));
+      const owner = ownerByServiceId.get(service.id);
       add.title = owner ? translate("moveServiceFrom", { group: groupName(owner) }) : translate("unassignedServices");
       add.dataset.search = `${service.id} ${service.name}`;
       draggable(add, SERVICE_DRAG_TYPE, service.id);
@@ -395,14 +413,14 @@ export function mountServiceGroupEditor({
   palettePanel.append(label("summary", translate("addGroupRoutes")));
   const palette = document.createElement("div");
   palette.className = "route-palette-items";
-  dropTarget(palette, DRAG_TYPE, (route) => exits.includes(route), (route) => updateExits(exits.filter((item) => item !== route)));
+  dropTarget(palette, DRAG_TYPE, (route) => exitsSet.has(route), (route) => updateExits(exits.filter((item) => item !== route)));
   const unavailable = [];
-  const choices = [...new Set(groups.flatMap((item) => item.allowedRoutes))].filter((route) => route !== "reject");
+  const choices = allPolicyRoutes.filter((route) => route !== "reject");
   for (const route of choices) {
-    if (exits.includes(route)) continue;
+    if (exitsSet.has(route)) continue;
     const name = routeName(route);
     if (!permitted(route)) {
-      const reason = !allowedRoutes(group).includes(route) ? "routeUnavailableService"
+      const reason = !groupAllowedRouteSet.has(route) ? "routeUnavailableService"
         : route === "direct" ? "routeUnavailableDirect" : "routeUnavailableRegion";
       unavailable.push({ name, reason });
       continue;
@@ -436,7 +454,7 @@ export function mountServiceGroupEditor({
   transfer.append(palettePanel, selectedPane);
   routeSection.append(transfer);
   settings.append(confirmedAction("resetGroupRoutes", "resetGroupRoutesHelp", "reset-service-group-routes", () => {
-    const canonical = groups.find((item) => item.id === group.id);
+    const canonical = policyById.get(group.id);
     const defaults = (canonical?.defaultRoutes ?? ["reject"]).filter(permitted);
     updateRoutes(rejectLocked ? ["reject", ...defaults.filter((route) => route !== "reject")] : defaults);
   }));

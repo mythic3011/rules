@@ -222,7 +222,14 @@ export function mountProfileOptions({ root, catalog, outputFormat, onChange = ()
 
   function cleanedOrder(values, available) {
     const ids = new Set(available.map((item) => item.id));
-    return values.filter((id, index) => ids.has(id) && values.indexOf(id) === index);
+    const seen = new Set();
+    const out = [];
+    for (const id of values) {
+      if (!ids.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+    return out;
   }
 
   function collectSpec() {
@@ -563,7 +570,10 @@ export function mountProfileOptions({ root, catalog, outputFormat, onChange = ()
       input.addEventListener("change", () => {
         if (!input.checked) return;
         state.regionMode = value;
-        if (value === "only") state.selectedRegions = state.selectedRegions.filter((id) => routableRegions().some((item) => item.id === id));
+        if (value === "only") {
+          const routableIds = new Set(routableRegions().map((item) => item.id));
+          state.selectedRegions = state.selectedRegions.filter((id) => routableIds.has(id));
+        }
         pruneGroupRegions();
         render();
         persist();
@@ -723,13 +733,20 @@ export function mountProfileOptions({ root, catalog, outputFormat, onChange = ()
     const selectedGroup = root.querySelector?.(".group-choice[aria-pressed=true]");
     const groupList = root.querySelector?.("#service-group-list");
     if (selectedGroup?.getBoundingClientRect && groupList?.getBoundingClientRect) {
-      const selectedBounds = selectedGroup.getBoundingClientRect();
-      const listBounds = groupList.getBoundingClientRect();
-      if (selectedBounds.left < listBounds.left || selectedBounds.right > listBounds.right) {
-        groupList.scrollLeft += selectedBounds.left - listBounds.left;
-      }
-      if (selectedBounds.top < listBounds.top || selectedBounds.bottom > listBounds.bottom) {
-        groupList.scrollTop += selectedBounds.top - listBounds.top;
+      const adjustScroll = () => {
+        const selectedBounds = selectedGroup.getBoundingClientRect();
+        const listBounds = groupList.getBoundingClientRect();
+        if (selectedBounds.left < listBounds.left || selectedBounds.right > listBounds.right) {
+          groupList.scrollLeft += selectedBounds.left - listBounds.left;
+        }
+        if (selectedBounds.top < listBounds.top || selectedBounds.bottom > listBounds.bottom) {
+          groupList.scrollTop += selectedBounds.top - listBounds.top;
+        }
+      };
+      if (typeof globalThis.requestAnimationFrame === "function") {
+        globalThis.requestAnimationFrame(adjustScroll);
+      } else {
+        adjustScroll();
       }
     }
     restoreFocus(focusedId);

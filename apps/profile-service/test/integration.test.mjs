@@ -28,15 +28,6 @@ class FakeD1 {
               });
               return { meta: { changes: 1 } };
             }
-            if (sql.includes("SET spec_json")) {
-              const [specJson, updated, id, manageHash] = args;
-              const row = db.rows.find((item) => item.id === id && item.manage_token_hash === manageHash);
-              if (!row) return { meta: { changes: 0 } };
-              row.spec_json = specJson;
-              row.updated_at = updated;
-              row.revision += 1;
-              return { meta: { changes: 1 } };
-            }
             if (sql.includes("SET read_token_hash")) {
               const [readHash, updated, id, manageHash] = args;
               const row = db.rows.find((item) => item.id === id && item.manage_token_hash === manageHash);
@@ -49,6 +40,15 @@ class FakeD1 {
             throw new Error(`Unhandled fake D1 run SQL: ${sql}`);
           },
           async first() {
+            if (sql.includes("SET spec_json")) {
+              const [specJson, updated, id, manageHash] = args;
+              const row = db.rows.find((item) => item.id === id && item.manage_token_hash === manageHash);
+              if (!row) return null;
+              row.spec_json = specJson;
+              row.updated_at = updated;
+              row.revision += 1;
+              return { ...row };
+            }
             if (sql.includes("WHERE read_token_hash = ?")) {
               const [readHash] = args;
               return db.rows.find((item) => item.read_token_hash === readHash) ?? null;

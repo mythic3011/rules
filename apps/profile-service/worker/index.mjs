@@ -1,14 +1,14 @@
 import {
   ProfileSpecError,
+  getCatalogIndex,
   normalizeProfileSpec,
-  resolveProfileSpec,
-  solveSubconverterPlan,
+  resolveNormalizedProfileSpec,
+  solvePlanFromResolved,
   summarizeResolvedProfile,
   runtimeData,
 } from "./solver.mjs";
 import { renderIni, renderIniTemplate } from "./render.mjs";
 import { getProfileOptions } from "./profile_options.mjs";
-import { ConverterError, convertInput } from "./converter.mjs";
 import {
   StoreUnavailableError,
   createProfile,
@@ -17,6 +17,13 @@ import {
   rotateReadToken,
   updateManagedProfile,
 } from "./store.mjs";
+
+let converterModulePromise = null;
+
+function loadConverter() {
+  converterModulePromise ??= import("./converter.mjs");
+  return converterModulePromise;
+}
 
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -53,7 +60,7 @@ function json(value, status = 200, headers = {}) {
 }
 
 function errorResponse(error) {
-  if (error instanceof ConverterError) {
+  if (error?.name === "ConverterError" && typeof error.code === "string" && typeof error.status === "number") {
     return json({ error: error.code, message: error.message }, error.status);
   }
   if (error instanceof ProfileSpecError) {
@@ -143,32 +150,103 @@ function bearer(request) {
   return match && TOKEN_RE.test(match[1]) ? match[1] : null;
 }
 
-function resolveIniPayload(input) {
+const INI_PAYLOAD_CACHE = new Map();
+const INI_PAYLOAD_CACHE_MAX = 64;
+
+function lruGet(key) {
+  if (!INI_PAYLOAD_CACHE.has(key)) return undefined;
+  const hit = INI_PAYLOAD_CACHE.get(key);
+  INI_PAYLOAD_CACHE.delete(key);
+  INI_PAYLOAD_CACHE.set(key, hit);
+  return hit;
+}
+
+function lruSet(key, value) {
+  if (INI_PAYLOAD_CACHE.has(key)) {
+    INI_PAYLOAD_CACHE.delete(key);
+  } else if (INI_PAYLOAD_CACHE.size >= INI_PAYLOAD_CACHE_MAX) {
+    INI_PAYLOAD_CACHE.delete(INI_PAYLOAD_CACHE.keys().next().value);
+  }
+  INI_PAYLOAD_CACHE.set(key, value);
+}
+
+function resolveIniPayload(input, { render = true } = {}) {
   const spec = normalizeProfileSpec(input);
-  const resolved = resolveProfileSpec(spec);
-  const template = runtimeData.templates?.find(
-    (item) => item.outputFormat === "ini" && item.id === spec.baseProfile,
-  );
+  const specKey = JSON.stringify(spec);
+  const fullKey = `1:${specKey}`;
+  const fullHit = lruGet(fullKey);
+  if (fullHit !== undefined) {
+    return render ? fullHit : { spec: fullHit.spec, summary: fullHit.summary, ini: undefined };
+  }
+  const metaKey = `0:${specKey}`;
+  if (!render) {
+    const metaHit = lruGet(metaKey);
+    if (metaHit !== undefined) return metaHit;
+  }
+  const template = getCatalogIndex(runtimeData).templateFor("ini", spec.baseProfile);
+  let payload;
   if (template?.supportsProfileOptions === false) {
     const source = runtimeData.iniTemplates?.[spec.baseProfile];
     if (typeof source !== "string" || !source.trim()) {
       throw new ProfileSpecError("Registered INI template is unavailable", "profile_template_unavailable");
     }
-    return {
+    payload = {
       spec,
       summary: { baseProfile: spec.baseProfile, template: template.name, supportsProfileOptions: false },
-      ini: renderIniTemplate(source, spec.language, runtimeData),
+      ini: render ? renderIniTemplate(source, spec.language, runtimeData) : undefined,
     };
+  } else {
+    const resolved = resolveNormalizedProfileSpec(spec, runtimeData, "ini");
+    const summary = summarizeResolvedProfile(resolved);
+    if (!render) {
+      payload = { spec, summary, ini: undefined };
+    } else {
+      const { plan } = solvePlanFromResolved(resolved, runtimeData);
+      payload = { spec, summary, ini: renderIni(plan, runtimeData, { language: spec.language, spec }) };
+    }
   }
-  const { plan } = solveSubconverterPlan(spec);
-  return {
-    spec,
-    summary: summarizeResolvedProfile(resolved),
-    ini: renderIni(plan, runtimeData, { language: spec.language, spec }),
-  };
+  lruSet(render ? fullKey : metaKey, payload);
+  return payload;
 }
 
-async function handleResolve(request) {
+let cachedCatalogJson = null;
+let cachedCatalogEtag = null;
+
+async function handleCatalog(request) {
+  if (!cachedCatalogJson) {
+    const iniOptions = getProfileOptions({ outputFormat: "ini" });
+    const yamlOptions = getProfileOptions({ outputFormat: "yaml" });
+    cachedCatalogJson = JSON.stringify({
+      schemaVersion: runtimeData.schemaVersion,
+      baseProfiles: runtimeData.baseProfiles,
+      regions: iniOptions.regions,
+      templates: [...iniOptions.templates, ...yamlOptions.templates],
+      services: [...new Map([...iniOptions.services, ...yamlOptions.services].map((service) => [service.id, service])).values()],
+      serviceGroups: [...iniOptions.serviceGroups, ...yamlOptions.serviceGroups],
+      reservedGroupNames: iniOptions.reservedGroupNames,
+      serviceGroupLimits: iniOptions.serviceGroupLimits,
+      profileSpecLimits: { maxJsonBytes: PROFILE_SPEC_MAX_JSON_BYTES },
+      customRuleProviderLimits: iniOptions.customRuleProviderLimits,
+      serviceGroupRouteLabels: iniOptions.serviceGroupRouteLabels,
+      optionDefaults: iniOptions.optionDefaults,
+      languages: iniOptions.languages,
+    });
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cachedCatalogJson));
+    const tag = Array.from(new Uint8Array(digest).subarray(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+    cachedCatalogEtag = `W/"catalog-${tag}"`;
+  }
+  if (request.headers.get("if-none-match") === cachedCatalogEtag) {
+    return new Response(null, { status: 304, headers: { ...JSON_HEADERS, etag: cachedCatalogEtag } });
+  }
+  return new Response(cachedCatalogJson, {
+    status: 200,
+    headers: { ...JSON_HEADERS, etag: cachedCatalogEtag },
+  });
+}
+
+async function handleResolve(request, env) {
+  const limited = await enforceWriteRateLimit(request, env, "Too many resolve requests");
+  if (limited) return limited;
   const body = await parseJson(request);
   return json(resolveIniPayload(body.spec ?? body));
 }
@@ -177,6 +255,7 @@ async function handleConvert(request, env) {
   const limited = await enforceWriteRateLimit(request, env, "Too many conversion requests");
   if (limited) return limited;
   const body = await parseJson(request, 300_000);
+  const { ConverterError, convertInput } = await loadConverter();
   for (const key of Object.keys(body)) {
     if (key !== "input" && key !== "format" && key !== "spec") {
       throw new ConverterError(`Unknown converter field: ${key}`, "unknown_converter_field");
@@ -195,13 +274,18 @@ async function handleCreate(request, env) {
   const limited = await enforceWriteRateLimit(request, env);
   if (limited) return limited;
   const body = await parseJson(request);
-  // Resolve and render before persistence so every saved selection is usable.
-  const { spec } = resolveIniPayload(body.spec ?? body);
+  // Resolve and validate before persistence so every saved selection is usable.
+  let specInput = body.spec;
+  if (specInput === undefined) {
+    const { expectedRevision: _ignored, ...rest } = body;
+    specInput = rest;
+  }
+  const { spec } = resolveIniPayload(specInput, { render: false });
   const saved = await createProfile(env, spec);
   return json(saved, 201);
 }
 
-async function handleSubscription(env, token) {
+async function handleSubscription(request, env, token) {
   if (!TOKEN_RE.test(token)) {
     return new Response("Not found\n", { status: 404, headers: SUBSCRIPTION_HEADERS });
   }
@@ -209,16 +293,19 @@ async function handleSubscription(env, token) {
   if (!row) {
     return new Response("Not found\n", { status: 404, headers: SUBSCRIPTION_HEADERS });
   }
+  const etag = `W/"${row.id}-${row.revision}"`;
+  const headers = {
+    ...SUBSCRIPTION_HEADERS,
+    "content-disposition": `inline; filename=ai-profile-${row.id}.ini`,
+    "cache-control": "private, max-age=300",
+    etag,
+    "x-profile-revision": String(row.revision),
+  };
+  if (request.headers.get("if-none-match") === etag) {
+    return new Response(null, { status: 304, headers });
+  }
   const { ini } = resolveIniPayload(JSON.parse(row.spec_json));
-  return new Response(ini, {
-    headers: {
-      ...SUBSCRIPTION_HEADERS,
-      "content-disposition": `inline; filename=ai-profile-${row.id}.ini`,
-      "cache-control": "private, max-age=300",
-      etag: `W/\"${row.id}-${row.revision}\"`,
-      "x-profile-revision": String(row.revision),
-    },
-  });
+  return new Response(ini, { headers });
 }
 
 async function handleManagedRead(request, env, id) {
@@ -226,7 +313,7 @@ async function handleManagedRead(request, env, id) {
   if (!token) return json({ error: "unauthorized" }, 401);
   const row = await getManagedProfile(env, id, token);
   if (!row) return json({ error: "not_found" }, 404);
-  const { spec, summary } = resolveIniPayload(JSON.parse(row.spec_json));
+  const { spec, summary } = resolveIniPayload(JSON.parse(row.spec_json), { render: false });
   return json({
     id: row.id,
     revision: row.revision,
@@ -242,9 +329,36 @@ async function handleManagedUpdate(request, env, id) {
   const token = bearer(request);
   if (!token) return json({ error: "unauthorized" }, 401);
   const body = await parseJson(request);
-  const { spec } = resolveIniPayload(body.spec ?? body);
-  const row = await updateManagedProfile(env, id, token, spec);
-  if (!row) return json({ error: "not_found" }, 404);
+  let expectedRevision;
+  if (Object.hasOwn(body, "expectedRevision") && body.expectedRevision !== undefined) {
+    if (!Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 1) {
+      throw new ProfileSpecError("expectedRevision must be a positive integer", "invalid_expected_revision");
+    }
+    expectedRevision = body.expectedRevision;
+  }
+  let specInput = body.spec;
+  if (specInput === undefined) {
+    const { expectedRevision: _ignored, ...rest } = body;
+    specInput = rest;
+  }
+  const { spec } = resolveIniPayload(specInput, { render: false });
+  const row = await updateManagedProfile(env, id, token, spec, { expectedRevision });
+  if (!row) {
+    if (expectedRevision !== undefined) {
+      const existing = await getManagedProfile(env, id, token);
+      if (existing) {
+        return json(
+          {
+            error: "revision_conflict",
+            message: "Profile was modified concurrently",
+            currentRevision: existing.revision,
+          },
+          409,
+        );
+      }
+    }
+    return json({ error: "not_found" }, 404);
+  }
   return json({ id, revision: row.revision, spec });
 }
 
@@ -263,26 +377,10 @@ export async function handleRequest(request, env) {
   const path = url.pathname;
 
   if (request.method === "GET" && path === "/api/v1/catalog") {
-    const iniOptions = getProfileOptions({ outputFormat: "ini" });
-    const yamlOptions = getProfileOptions({ outputFormat: "yaml" });
-    return json({
-      schemaVersion: runtimeData.schemaVersion,
-      baseProfiles: runtimeData.baseProfiles,
-      regions: iniOptions.regions,
-      templates: [...iniOptions.templates, ...yamlOptions.templates],
-      services: [...new Map([...iniOptions.services, ...yamlOptions.services].map((service) => [service.id, service])).values()],
-      serviceGroups: [...iniOptions.serviceGroups, ...yamlOptions.serviceGroups],
-      reservedGroupNames: iniOptions.reservedGroupNames,
-      serviceGroupLimits: iniOptions.serviceGroupLimits,
-      profileSpecLimits: { maxJsonBytes: PROFILE_SPEC_MAX_JSON_BYTES },
-      customRuleProviderLimits: iniOptions.customRuleProviderLimits,
-      serviceGroupRouteLabels: iniOptions.serviceGroupRouteLabels,
-      optionDefaults: iniOptions.optionDefaults,
-      languages: iniOptions.languages,
-    });
+    return handleCatalog(request);
   }
   if (request.method === "POST" && path === "/api/v1/resolve") {
-    return handleResolve(request);
+    return handleResolve(request, env);
   }
   if (request.method === "POST" && path === "/api/v1/convert") {
     return handleConvert(request, env);
@@ -301,7 +399,7 @@ export async function handleRequest(request, env) {
 
   const subscription = path.match(/^\/p\/([A-Za-z0-9_-]{40,64})\.ini$/);
   if (request.method === "GET" && subscription) {
-    return handleSubscription(env, subscription[1]);
+    return handleSubscription(request, env, subscription[1]);
   }
 
   const managed = path.match(/^\/api\/v1\/profiles\/([0-9a-f-]{36})$/i);

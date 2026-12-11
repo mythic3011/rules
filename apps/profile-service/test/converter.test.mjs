@@ -468,3 +468,47 @@ test("invalid non-empty host allowlist settings fail with a sanitized configurat
     },
   );
 });
+
+test("rejects Clash YAML unsupported proxy options and preserves linear complexity on ReDoS / wide mappings", async () => {
+  for (const fieldLine of [
+    "    dialer-proxy: escape",
+    "    interface-name: eth0",
+    "    plugin: obfs",
+  ]) {
+    assert.throws(
+      () => parseSubscriptionContent(`proxies:\n  - name: bad\n    type: ss\n    server: ss.example\n    port: 8388\n    cipher: aes-256-gcm\n    password: secret\n${fieldLine}\n`),
+      (error) => error.code === "unsupported_node_option",
+    );
+  }
+
+  // Base64-encoded ss:// with embedded ?plugin= must fail closed.
+  const encodedSsWithPlugin = `ss://${btoa("aes-256-gcm:pass@ss.example:8388?plugin=simple-obfs")}#Blocked`;
+  assert.throws(
+    () => parseSubscriptionContent(encodedSsWithPlugin),
+    (error) => error.code === "unsupported_node_option",
+  );
+
+  // Colon passwords in trojan/hysteria2 and unexpected password in vless.
+  const [trojan, hy2] = parseSubscriptionContent([
+    "trojan://user:pass@trojan.example:443#TrojanColon",
+    "hy2://user:pass@hy2.example:443#Hy2Colon",
+  ].join("\n"));
+  assert.equal(trojan.password, "user:pass");
+  assert.equal(hy2.password, "user:pass");
+  assert.throws(
+    () => parseSubscriptionContent("vless://01234567-89ab-cdef-0123-456789abcdef:unexpected@vless.example:443#VlessPass"),
+    (error) => error.code === "unsupported_node_option",
+  );
+
+  // PSV-01 linear time on 20k blank lines before invalid text (no quadratic ReDoS).
+  const t0 = performance.now();
+  assert.throws(() => parseSubscriptionContent(`${"\n".repeat(20_000)}invalid`), (error) => error.code === "unsupported_subscription_format");
+  assert.ok(performance.now() - t0 < 1_000);
+
+  // PSV-02 bounded parsing on wide mapping with duplicate keys inside large metadata map.
+  const keys = Array.from({ length: 5_000 }, (_, i) => `k${i}: ${i}`).join("\n  ");
+  assert.throws(
+    () => parseSubscriptionContent(`x-metadata:\n  ${keys}\n  k0: dup\nproxies:\n  - name: p\n    type: http\n    server: p.example\n    port: 8080\n`),
+    (error) => error.code === "invalid_clash_yaml",
+  );
+});

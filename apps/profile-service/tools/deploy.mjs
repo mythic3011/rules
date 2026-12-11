@@ -23,7 +23,12 @@ export function parseDeployArguments(args) {
       const value = args[++index];
       if (!value || value.startsWith("--")) throw new DeploymentError(`${argument} requires a value.`);
       if (argument === "--config") options.configPath = path.resolve(value);
-      else options.environment = value;
+      else {
+        if (value.startsWith("-") || /[\s\u0000-\u001f\u007f]/u.test(value)) {
+          throw new DeploymentError(`Invalid deployment environment: ${value}`);
+        }
+        options.environment = value;
+      }
     } else {
       throw new DeploymentError(`Unsupported deployment option: ${argument}`);
     }
@@ -122,9 +127,10 @@ function runWrangler(args, { capture }) {
     stdio: capture ? ["inherit", "pipe", "inherit"] : "inherit",
     encoding: "utf8",
     maxBuffer: 8 * 1024 * 1024,
+    timeout: 120_000,
     shell: false,
   });
-  if (result.error || result.status !== 0) {
+  if (result.error || result.signal || result.status !== 0) {
     throw new DeploymentError("Wrangler failed; deployment stopped. Resolve the error above and retry.");
   }
   return result.stdout;

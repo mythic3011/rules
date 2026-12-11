@@ -1,11 +1,11 @@
 import YAML from "yaml";
 
 import { profileCommentText, resolveOutputProfile } from "./profile_options.mjs";
+import { ClashProxyValidationError, sanitizeClashProxy } from "./proxy-schema.mjs";
 import {
   NodeInputError,
   parseNodeUri,
   recognizedNodeScheme,
-  supportedProxyTypes,
 } from "./node-adapters.mjs";
 
 const MAX_INPUT_CHARACTERS = 262_144;
@@ -19,6 +19,8 @@ const BLOCKED_SUBSCRIPTION_SUFFIXES = new Set(["localhost", "local", "internal",
 const RESERVED_BUILTIN_NAMES = new Set([
   "DIRECT", "REJECT", "REJECT-DROP", "PASS", "GLOBAL", "COMPATIBLE",
 ]);
+const ALLOWED_FORMATS = new Set(["auto", "proxy", "subscription"]);
+const RESERVED_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export class ConverterError extends Error {
   constructor(message, code = "invalid_converter_input", status = 400) {
@@ -52,7 +54,32 @@ function decodeBase64(text) {
 }
 
 function hasProxyYamlShape(text) {
-  return /^\s*(?:---\s*)?(?:proxies\s*:|proxy-groups\s*:)/mu.test(text);
+  let index = 0;
+  const len = text.length;
+  let firstNonEmpty = true;
+  while (index < len) {
+    const nl = text.indexOf("\n", index);
+    const rawEnd = nl === -1 ? len : nl;
+    const end = rawEnd > index && text.charCodeAt(rawEnd - 1) === 13 ? rawEnd - 1 : rawEnd;
+    let pos = index;
+    index = nl === -1 ? len : nl + 1;
+    while (pos < end && (text.charCodeAt(pos) === 32 || text.charCodeAt(pos) === 9)) pos += 1;
+    if (firstNonEmpty && text.startsWith("---", pos)) {
+      firstNonEmpty = false;
+      pos += 3;
+      while (pos < end && (text.charCodeAt(pos) === 32 || text.charCodeAt(pos) === 9)) pos += 1;
+    } else if (pos < end) {
+      firstNonEmpty = false;
+    }
+    for (const key of ["proxies", "proxy-groups"]) {
+      if (end - pos > key.length && text.startsWith(key, pos)) {
+        let after = pos + key.length;
+        while (after < end && (text.charCodeAt(after) === 32 || text.charCodeAt(after) === 9)) after += 1;
+        if (after < end && text.charCodeAt(after) === 58) return true;
+      }
+    }
+  }
+  return false;
 }
 
 function boundedNodeLine(line) {
@@ -106,38 +133,65 @@ function parseUriLines(text) {
   return nodes;
 }
 
-function assertJsonValue(value, depth = 0, seen = new Set()) {
+function processYamlAst(node, depth = 0, seen = new Set(), materialize = false) {
   if (depth > 24) reject("A Clash proxy entry is nested too deeply", "invalid_clash_yaml");
-  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) reject("A Clash proxy entry contains a non-finite number", "invalid_clash_yaml");
+  if (node === null || node === undefined) return null;
+  if (YAML.isAlias(node)) reject("Clash YAML aliases are unsupported", "invalid_clash_yaml");
+  if (seen.has(node)) reject("Clash YAML aliases are unsupported", "invalid_clash_yaml");
+  if (YAML.isScalar(node)) {
+    const value = node.value;
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      reject("A Clash proxy entry contains a non-finite number", "invalid_clash_yaml");
+    }
+    if (
+      value !== null
+      && typeof value !== "string"
+      && typeof value !== "boolean"
+      && typeof value !== "number"
+    ) {
+      reject("A Clash proxy entry contains an unsupported value", "invalid_clash_yaml");
+    }
     return value;
   }
-  if (typeof value !== "object") reject("A Clash proxy entry contains an unsupported value", "invalid_clash_yaml");
-  if (seen.has(value)) reject("Clash YAML aliases are unsupported", "invalid_clash_yaml");
-  seen.add(value);
-  if (Array.isArray(value)) {
-    const result = value.map((item) => assertJsonValue(item, depth + 1, seen));
-    seen.delete(value);
-    return result;
-  }
-  if (!isRecord(value)) reject("A Clash proxy entry must use standard YAML values", "invalid_clash_yaml");
-  const result = Object.create(null);
-  for (const [key, child] of Object.entries(value)) {
-    if (["__proto__", "constructor", "prototype"].includes(key)) {
-      reject("A Clash proxy entry contains a reserved key", "invalid_clash_yaml");
+  seen.add(node);
+  if (YAML.isSeq(node)) {
+    const out = materialize ? [] : null;
+    for (const item of node.items) {
+      const converted = processYamlAst(item, depth + 1, seen, materialize);
+      if (materialize) out.push(converted);
     }
-    result[key] = assertJsonValue(child, depth + 1, seen);
+    seen.delete(node);
+    return out;
   }
-  seen.delete(value);
-  return result;
+  if (YAML.isMap(node)) {
+    const keys = new Set();
+    const out = materialize ? Object.create(null) : null;
+    for (const pair of node.items) {
+      if (!YAML.isPair(pair) || !YAML.isScalar(pair.key)) {
+        reject("A Clash proxy entry must use standard YAML keys", "invalid_clash_yaml");
+      }
+      const keyName = String(pair.key.value);
+      if (RESERVED_OBJECT_KEYS.has(keyName)) {
+        reject("A Clash proxy entry contains a reserved key", "invalid_clash_yaml");
+      }
+      if (keys.has(keyName)) {
+        reject("Clash YAML contains duplicate mapping keys", "invalid_clash_yaml");
+      }
+      keys.add(keyName);
+      const converted = processYamlAst(pair.value, depth + 1, seen, materialize);
+      if (materialize) out[keyName] = converted;
+    }
+    seen.delete(node);
+    return out;
+  }
+  reject("A Clash proxy entry must use standard YAML values", "invalid_clash_yaml");
 }
 
 function validateClashNodes(text) {
   let document;
   try {
     document = YAML.parseDocument(text, {
-      uniqueKeys: true,
+      uniqueKeys: false,
       version: "1.2",
       schema: "core",
       prettyErrors: false,
@@ -148,48 +202,47 @@ function validateClashNodes(text) {
   if (document.errors.length || document.warnings.length) {
     reject("Clash YAML has invalid or unsupported syntax", "invalid_clash_yaml");
   }
-  let parsed;
-  try {
-    parsed = document.toJS({ mapAsMap: false, maxAliasCount: 0 });
-  } catch {
-    reject("Clash YAML could not be read", "invalid_clash_yaml");
-  }
-  if (!isRecord(parsed) || !Array.isArray(parsed.proxies)) {
+  if (!YAML.isMap(document.contents)) {
     reject("Clash YAML must contain a proxies list", "invalid_clash_yaml");
   }
-  if (!parsed.proxies.length) reject("No proxy nodes were found", "no_nodes");
-  if (parsed.proxies.length > MAX_NODE_COUNT) {
+  const rootKeys = new Set();
+  let proxiesNode = null;
+  for (const pair of document.contents.items) {
+    if (!YAML.isPair(pair) || !YAML.isScalar(pair.key)) {
+      reject("A Clash proxy entry must use standard YAML keys", "invalid_clash_yaml");
+    }
+    const keyName = String(pair.key.value);
+    if (RESERVED_OBJECT_KEYS.has(keyName)) {
+      reject("A Clash proxy entry contains a reserved key", "invalid_clash_yaml");
+    }
+    if (rootKeys.has(keyName)) {
+      reject("Clash YAML contains duplicate mapping keys", "invalid_clash_yaml");
+    }
+    rootKeys.add(keyName);
+    if (keyName === "proxies") {
+      proxiesNode = pair.value;
+    } else {
+      processYamlAst(pair.value, 1, new Set(), false);
+    }
+  }
+  if (!YAML.isSeq(proxiesNode)) {
+    reject("Clash YAML must contain a proxies list", "invalid_clash_yaml");
+  }
+  if (!proxiesNode.items.length) reject("No proxy nodes were found", "no_nodes");
+  if (proxiesNode.items.length > MAX_NODE_COUNT) {
     reject("A maximum of 100 proxy nodes is allowed", "too_many_nodes", 413);
   }
-  const allowedTypes = supportedProxyTypes();
-  const nodes = parsed.proxies.map((rawNode) => {
-    const node = assertJsonValue(rawNode);
-    if (!isRecord(node)) reject("Every Clash proxy entry must be an object", "invalid_clash_yaml");
-    if (typeof node.type !== "string" || !allowedTypes.has(node.type)) {
-      reject("Clash YAML contains an unsupported proxy type", "unsupported_node_type");
+  const rawProxies = processYamlAst(proxiesNode, 1, new Set(), true);
+  return rawProxies.map((node) => {
+    try {
+      return sanitizeClashProxy(node);
+    } catch (error) {
+      if (error instanceof ClashProxyValidationError) {
+        reject(error.message, error.code);
+      }
+      throw error;
     }
-    if (
-      typeof node.name !== "string" ||
-      !node.name.trim() ||
-      node.name.length > 128 ||
-      /[\u0000-\u001f\u007f]/u.test(node.name)
-    ) {
-      reject("Every Clash proxy entry needs a valid name", "invalid_clash_yaml");
-    }
-    if (
-      typeof node.server !== "string" ||
-      !node.server.trim() ||
-      node.server.length > 253 ||
-      /[\u0000-\u0020\u007f/\\]/u.test(node.server)
-    ) {
-      reject("Every Clash proxy entry needs a valid server", "invalid_clash_yaml");
-    }
-    if (!Number.isInteger(node.port) || node.port < 1 || node.port > 65535) {
-      reject("Every Clash proxy entry needs a valid port", "invalid_clash_yaml");
-    }
-    return { ...node, name: node.name.trim(), server: node.server.trim() };
   });
-  return nodes;
 }
 
 function parseSubscriptionText(rawText) {
@@ -378,10 +431,6 @@ function prepareTopLevelInput(source, format) {
   return { nodes: parseDirectLines(nodeLines), remoteUrls };
 }
 
-function clonePlainValue(value) {
-  return JSON.parse(JSON.stringify(value));
-}
-
 function reservedProfileNames(profile) {
   const names = [];
   for (const group of profile["proxy-groups"] ?? []) {
@@ -398,25 +447,30 @@ function reservedProfileNames(profile) {
 
 function profileWithNodes(baseProfile, nodes) {
   if (!isRecord(baseProfile)) reject("Canonical profile data is unavailable", "canonical_profile_unavailable", 503);
-  const profile = clonePlainValue(baseProfile);
-  if (!isRecord(profile["proxy-providers"]) || !isRecord(profile["proxy-providers"].provider1)) {
+  const baseProviders = baseProfile["proxy-providers"];
+  if (!isRecord(baseProviders) || !isRecord(baseProviders.provider1)) {
     reject("Canonical profile data is incomplete", "canonical_profile_unavailable", 503);
   }
-  const provider = profile["proxy-providers"].provider1;
+  const provider = baseProviders.provider1;
   const inlineProvider = Object.create(null);
   for (const key of ALLOWED_PROVIDER_METADATA) {
     if (Object.hasOwn(provider, key)) inlineProvider[key] = provider[key];
   }
   inlineProvider.type = "inline";
-  inlineProvider.payload = uniqueNodeNames(nodes, reservedProfileNames(profile));
-  profile["proxy-providers"].provider1 = inlineProvider;
-  return profile;
+  inlineProvider.payload = uniqueNodeNames(nodes, reservedProfileNames(baseProfile));
+  return {
+    ...baseProfile,
+    "proxy-providers": {
+      ...baseProviders,
+      provider1: inlineProvider,
+    },
+  };
 }
 
 export async function convertInput({ input, format = "auto", spec, env = {}, fetcher = globalThis.fetch, profile }) {
   if (typeof input !== "string" || !input.trim()) reject("Input is required", "invalid_input");
   if (input.length > MAX_INPUT_CHARACTERS) reject("Input exceeds the 256 KiB limit", "input_too_large", 413);
-  if (!new Set(["auto", "proxy", "subscription"]).has(format)) {
+  if (!ALLOWED_FORMATS.has(format)) {
     reject("Format must be auto, proxy, or subscription", "invalid_format");
   }
   const outputProfile = profile ?? resolveOutputProfile({ outputFormat: "yaml", spec });

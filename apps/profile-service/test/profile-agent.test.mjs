@@ -7,13 +7,17 @@ import test from "node:test";
 
 const cli = resolve(import.meta.dirname, "../tools/profile-agent.mjs");
 
-async function startFixture() {
+async function startFixture(respond) {
   const seen = [];
   const server = createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : undefined;
     seen.push({ method: request.method, url: request.url, authorization: request.headers.authorization, body });
+    if (respond) {
+      await respond(request, response, body);
+      return;
+    }
     const result = request.url === "/api/v1/catalog"
       ? { schemaVersion: 1, templates: [] }
       : request.method === "POST" && request.url === "/api/v1/resolve"
@@ -118,4 +122,97 @@ test("profile agent bounds JSON read from stdin", async (t) => {
   assert.equal(result.stdout, "");
   assert.match(result.stderr, /JSON input exceeds 300000 bytes/);
   assert.equal(fixture.seen.length, 0);
+});
+
+test("profile agent rejects redirects before forwarding submitted profile data", async (t) => {
+  const target = await startFixture();
+  t.after(() => target.server.close());
+  for (const status of [307, 308]) {
+    await t.test(`HTTP ${status}`, async (t) => {
+      const source = await startFixture((_request, response) => {
+        response.writeHead(status, { location: `${target.baseUrl}/api/v1/resolve` });
+        response.end();
+      });
+      t.after(() => source.server.close());
+      const result = await invoke(source, ["create", "-"], {
+        input: JSON.stringify({ spec: {
+          baseProfile: "ai-balanced",
+          customRuleProviders: [{ url: "https://rules.example/list?token=synthetic-provider-secret",
+            behavior: "domain", target: "reject" }],
+        } }),
+      });
+      assert.equal(target.seen.length, 0, "Redirect target received submitted profile data");
+      assert.equal(result.code, 1);
+      assert.equal(result.stdout.length, 0);
+      assert.match(result.stderr, /Profile service request failed/);
+      assert.equal(result.stderr.includes("synthetic-provider-secret"), false);
+    });
+  }
+});
+
+test("profile agent bounds declared and chunked response bytes without printing rejected content", async (t) => {
+  const limit = 1024 * 1024;
+  for (const declared of [false, true]) {
+    await t.test(declared ? "declared length" : "chunked", async (t) => {
+      const payload = JSON.stringify({ value: "x".repeat(limit) });
+      const fixture = await startFixture((_request, response) => {
+        const headers = { "content-type": "application/json" };
+        if (declared) headers["content-length"] = String(Buffer.byteLength(payload));
+        response.writeHead(200, headers);
+        response.write(payload.slice(0, 400_000));
+        response.end(payload.slice(400_000));
+      });
+      t.after(() => fixture.server.close());
+      const result = await invoke(fixture, ["catalog"]);
+      assert.equal(result.code, 1);
+      assert.equal(result.stdout.length, 0);
+      assert.match(result.stderr, /Profile service response exceeds 1048576 bytes/);
+      assert.ok(result.stderr.length < 200);
+    });
+  }
+});
+
+test("profile agent accepts a valid UTF-8 JSON response at its byte limit", async (t) => {
+  const limit = 1024 * 1024;
+  const overhead = Buffer.byteLength(JSON.stringify({ value: "" }));
+  const value = "é".repeat((limit - overhead) / 2);
+  const payload = JSON.stringify({ value });
+  assert.equal(Buffer.byteLength(payload), limit);
+  const fixture = await startFixture((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(payload);
+  });
+  t.after(() => fixture.server.close());
+  const result = await invoke(fixture, ["catalog"]);
+  assert.equal(result.code, 0);
+  assert.equal(JSON.parse(result.stdout).value.length, value.length);
+  assert.equal(result.stderr, "");
+});
+
+test("profile agent invokes injected stdin callback when source argument is omitted and blocks non-loopback HTTP bearer", async () => {
+  const { run } = await import("../tools/profile-agent.mjs");
+  const originalFetch = globalThis.fetch;
+  let seenBody;
+  globalThis.fetch = async (_url, init) => {
+    seenBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({ spec: seenBody.spec ?? seenBody, summary: {} }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    await run(["--base-url", "http://127.0.0.1:8787", "resolve"], {
+      stdin: async () => ({ spec: { disabledNodeRegions: ["jp"] } }),
+    });
+    assert.deepEqual(seenBody, { spec: { disabledNodeRegions: ["jp"] } });
+
+    await assert.rejects(
+      run(["--base-url", "http://example.org", "get", "profile-id"], {
+        env: { PROFILE_MANAGE_TOKEN: "secret-manage-token" },
+      }),
+      /HTTPS/u,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

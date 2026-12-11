@@ -71,7 +71,7 @@ function cacheFor(fetcher) {
 async function fetchDictionary(language, fetcher) {
   const response = await fetcher(new URL(`./locales/${language}.json`, import.meta.url), {
     method: "GET",
-    cache: "no-cache",
+    cache: "default",
     headers: { accept: "application/json" },
   });
   if (!response?.ok) throw new LanguageResourceError(language, "language_resource_unavailable");
@@ -89,14 +89,7 @@ function loadLocale(language, fetcher) {
   if (cache.has(language)) return cache.get(language);
   const pending = (async () => {
     try {
-      if (language === "en") {
-        return validateDictionary(language, await fetchDictionary(language, fetcher));
-      }
-      const [reference, localized] = await Promise.all([
-        loadLocale("en", fetcher),
-        fetchDictionary(language, fetcher),
-      ]);
-      return validateDictionary(language, localized, reference);
+      return validateDictionary(language, await fetchDictionary(language, fetcher));
     } catch (error) {
       if (error instanceof LanguageResourceError) throw error;
       throw new LanguageResourceError(language, "language_resource_unavailable", error);

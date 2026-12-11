@@ -207,3 +207,13 @@ test("all static and direct-code UI translation keys exist in every JSON locale"
     for (const key of keys) assert.doesNotThrow(() => translate(key), `${language}:${key}`);
   }
 });
+
+test("switching to a non-English locale fetches only that locale with default cache policy", async () => {
+  const requested = [];
+  const fetcher = async (url, options) => {
+    requested.push({ file: new URL(url).pathname.split("/").at(-1), cache: options?.cache });
+    return localeJsonFetcher(url, options);
+  };
+  await setLanguage("zh-Hant", new FakeStorage(), { fetcher, persist: false });
+  assert.deepEqual(requested, [{ file: "zh-Hant.json", cache: "default" }]);
+});

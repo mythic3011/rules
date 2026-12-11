@@ -406,3 +406,20 @@ test("adblock is opt-in and custom rule target names follow each YAML template",
     assert.ok(output["proxy-groups"].some((entry) => entry.name === proxyRule.split(",")[2]), baseProfile);
   }
 });
+
+test("custom rule insertion rejects compound AND rule pointing at protected account group after insertion point", () => {
+  const data = fixture();
+  const profile = data.outputProfiles.yaml["ai-balanced"];
+  profile.rules = [
+    "RULE-SET,Privacy,Reject",
+    "GEOIP,HK,Direct,no-resolve",
+    "AND,((NETWORK,UDP),(DST-PORT,443)),Account",
+    "MATCH,Fallback",
+  ];
+  assert.throws(
+    () => resolve(data, {
+      customRuleProviders: [{ url: "https://rules.example/list.yaml", behavior: "domain", target: "proxy" }],
+    }),
+    (error) => error.code === "invalid_profile_data",
+  );
+});
