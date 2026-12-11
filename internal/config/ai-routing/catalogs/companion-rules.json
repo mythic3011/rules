@@ -16,17 +16,100 @@
           "DST-PORT,3478",
           "DST-PORT,5349",
           "DST-PORT,19302-19309",
-          "DOMAIN-KEYWORD,stun"
+          "AND,((DOMAIN-KEYWORD,stun),(NOT,((AND,((DOMAIN,puudstunnel.polyu.edu.hk),(NETWORK,TCP),(DST-PORT,10443))))))"
         ],
         "comments": [
           "# Reject captured IPv6 destinations to prevent literal IPv6 address bypasses.",
           "# Block captured DNS/DoT bypasses and standard STUN/TURN ports.",
-          "# DOMAIN-KEYWORD,stun is a hostname heuristic; it can match unrelated names containing that token.",
+          "# Keep the stun keyword block, except this exact campus tunnel hostname over TCP/10443.",
+          "# The exception continues through normal routing; it does not override IPv6 or protected-port blocks.",
           "# Custom ports, obfuscated endpoints, and traffic outside the captured proxy path need separate controls."
         ]
       },
       "mihomo": true,
       "subconverterCluster": null
+    },
+    {
+      "id": "claude-assets-direct",
+      "category": "other",
+      "providerKey": "Claude_Assets_Direct_Classical",
+      "groupKey": "direct",
+      "file": "Claude_Assets_Direct_Classical.yaml",
+      "render": {
+        "mode": "classical",
+        "payload": [
+          "DOMAIN,downloads.claude.ai",
+          "DOMAIN,servd-anthropic-website.b-cdn.net",
+          "DOMAIN,anthropic.com.cdn.cloudflare.net",
+          "DOMAIN,anthropic-com.ghost.io"
+        ],
+        "comments": [
+          "# Narrow Anthropic static assets and desktop installer downloads.",
+          "# Evaluated before broad Claude rules so bulk downloads stay DIRECT without weakening account auth/API protection."
+        ]
+      },
+      "mihomo": true,
+      "subconverterCluster": "downloads"
+    },
+    {
+      "id": "claude-telemetry-reject",
+      "category": "other",
+      "providerKey": "Claude_Telemetry_Classical",
+      "groupKey": "reject",
+      "file": "Claude_Telemetry_Classical.yaml",
+      "render": {
+        "mode": "classical",
+        "payload": [
+          "DOMAIN,http-intake.logs.us5.datadoghq.com",
+          "DOMAIN,o1158394.ingest.us.sentry.io",
+          "DOMAIN,browser-intake-us5-datadoghq.com"
+        ],
+        "comments": [
+          "# Narrow Anthropic/Claude Code telemetry endpoints separated from core account routing.",
+          "# Evaluated before broad Claude rules to avoid consuming proxy bandwidth or overmatching shared observability hosts."
+        ]
+      },
+      "mihomo": true,
+      "subconverterCluster": "downloads"
+    },
+    {
+      "id": "huggingface-download-direct",
+      "category": "other",
+      "providerKey": "HuggingFace_Download_Direct_Classical",
+      "groupKey": "direct",
+      "file": "HuggingFace_Download_Direct_Classical.yaml",
+      "render": {
+        "mode": "classical",
+        "payload": [
+          "DOMAIN-SUFFIX,hf.co"
+        ],
+        "comments": [
+          "# Hugging Face model/dataset blobs use hf.co storage/CDN endpoints.",
+          "# Keep bulk downloads DIRECT while huggingface.co UI/API can use its service group.",
+          "# Source: official Hugging Face firewall/download documentation."
+        ]
+      },
+      "mihomo": true,
+      "subconverterCluster": "downloads"
+    },
+    {
+      "id": "cursor-download-direct",
+      "category": "other",
+      "providerKey": "Cursor_Download_Direct_Classical",
+      "groupKey": "direct",
+      "file": "Cursor_Download_Direct_Classical.yaml",
+      "render": {
+        "mode": "classical",
+        "payload": [
+          "DOMAIN-SUFFIX,cursor-cdn.com"
+        ],
+        "comments": [
+          "# Cursor documents cursor-cdn.com as application download/update traffic.",
+          "# Keep bulk update traffic DIRECT instead of sending it through the AI service group."
+        ]
+      },
+      "mihomo": true,
+      "subconverterCluster": "downloads"
     },
     {
       "id": "ssh-direct",
@@ -133,45 +216,6 @@
       },
       "mihomo": true,
       "subconverterCluster": "gaming"
-    },
-    {
-      "id": "huggingface-download-direct",
-      "category": "other",
-      "providerKey": "HuggingFace_Download_Direct_Classical",
-      "groupKey": "direct",
-      "file": "HuggingFace_Download_Direct_Classical.yaml",
-      "render": {
-        "mode": "classical",
-        "payload": [
-          "DOMAIN-SUFFIX,hf.co"
-        ],
-        "comments": [
-          "# Hugging Face model/dataset blobs use hf.co storage/CDN endpoints.",
-          "# Keep bulk downloads DIRECT while huggingface.co UI/API can use its service group.",
-          "# Source: official Hugging Face firewall/download documentation."
-        ]
-      },
-      "mihomo": true,
-      "subconverterCluster": "downloads"
-    },
-    {
-      "id": "cursor-download-direct",
-      "category": "other",
-      "providerKey": "Cursor_Download_Direct_Classical",
-      "groupKey": "direct",
-      "file": "Cursor_Download_Direct_Classical.yaml",
-      "render": {
-        "mode": "classical",
-        "payload": [
-          "DOMAIN-SUFFIX,cursor-cdn.com"
-        ],
-        "comments": [
-          "# Cursor documents cursor-cdn.com as application download/update traffic.",
-          "# Keep bulk update traffic DIRECT instead of sending it through the AI service group."
-        ]
-      },
-      "mihomo": true,
-      "subconverterCluster": "downloads"
     },
     {
       "id": "finance-stripe-sensitive",

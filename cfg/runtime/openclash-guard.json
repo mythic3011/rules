@@ -809,7 +809,7 @@
       "quic": "proxy-or-reject"
     }
   },
-  "revision": "cbb76792bf988b658f7d6e19d65e1981eefce094949ad7efeda19ee239bc49f1",
+  "revision": "87d6fb3f969b040be0040155921c96c2c06913e821b74925fecc7f55b4ca5cd9",
   "schemaVersion": 1,
   "services": {
     "chatgpt": {
@@ -842,15 +842,10 @@
           "clau.de",
           "claudemcpclient.com",
           "claudemcpcontent.com",
-          "claudeusercontent.com",
-          "sentry.io",
-          "statsigapi.net",
-          "intercom.io",
-          "intercomcdn.com"
+          "claudeusercontent.com"
         ],
         "geosite": [
-          "anthropic",
-          "category-ntp"
+          "anthropic"
         ]
       },
       "protectionClass": "account-protected"

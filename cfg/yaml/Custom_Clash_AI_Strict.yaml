@@ -34,7 +34,6 @@ proxy-providers:
       interval: 600
       url: https://cp.cloudflare.com/generate_204
     override:
-      skip-cert-verify: true
       udp: true
     exclude-filter: "(?i)(剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)"
 
@@ -51,7 +50,7 @@ geodata-mode: true
 # ==================== 日志与控制 ====================
 log-level: info
 ipv6: false
-external-controller: 0.0.0.0:9090
+external-controller: 127.0.0.1:9090
 # WARNING: Set OPENCLASH_SECRET before deploying. Do not commit real secrets.
 secret: ""
 
@@ -196,7 +195,7 @@ proxy-groups:
       - "🇰🇷 韓國節點"
       - "🌐 其他／未識別節點"
       - "⛔ 拒絕"
-    filter: "(?i)^(?!.*(?:🇭🇰|香港|Hong Kong|Hong-Kong|\bHKG\b|\bHK\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$"
+    filter: "(?i)^(?!.*(?:🇭🇰|香港|Hong Kong|Hong-Kong|\\bHKG\\b|\\bHK\\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$"
     use:
       - provider1
   - name: "📌 固定節點"
@@ -455,7 +454,6 @@ rules:
     - "GEOSITE,github-copilot,🧑‍💻 Copilot"
     - "RULE-SET,AI_Claude_Classical,🔐 Claude Account Guard"
     - "GEOSITE,anthropic,🔐 Claude Account Guard"
-    - "GEOSITE,category-ntp,🔐 Claude Account Guard"
     - "RULE-SET,AI_Gemini_Classical,🤖 Google AI"
     - "RULE-SET,AI_NotebookLM_Classical,🤖 Google AI Tools"
     - "RULE-SET,AI_Jules_Classical,🤖 Google AI Tools"

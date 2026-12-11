@@ -193,6 +193,42 @@
       }
     },
     {
+      "path": "rule/Claude_Assets_Direct_Classical.yaml",
+      "urls": {
+        "rolling": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Claude_Assets_Direct_Classical.yaml",
+        "cdn": "https://cdn.jsdelivr.net/gh/mythic3011/rules@main/rule/Claude_Assets_Direct_Classical.yaml",
+        "raw": "https://raw.githubusercontent.com/mythic3011/rules/refs/heads/main/rule/Claude_Assets_Direct_Classical.yaml",
+        "immutable": "https://cdn.jsdelivr.net/gh/mythic3011/rules@{sha}/rule/Claude_Assets_Direct_Classical.yaml"
+      }
+    },
+    {
+      "path": "rule/Claude_Telemetry_Classical.yaml",
+      "urls": {
+        "rolling": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Claude_Telemetry_Classical.yaml",
+        "cdn": "https://cdn.jsdelivr.net/gh/mythic3011/rules@main/rule/Claude_Telemetry_Classical.yaml",
+        "raw": "https://raw.githubusercontent.com/mythic3011/rules/refs/heads/main/rule/Claude_Telemetry_Classical.yaml",
+        "immutable": "https://cdn.jsdelivr.net/gh/mythic3011/rules@{sha}/rule/Claude_Telemetry_Classical.yaml"
+      }
+    },
+    {
+      "path": "rule/HuggingFace_Download_Direct_Classical.yaml",
+      "urls": {
+        "rolling": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/HuggingFace_Download_Direct_Classical.yaml",
+        "cdn": "https://cdn.jsdelivr.net/gh/mythic3011/rules@main/rule/HuggingFace_Download_Direct_Classical.yaml",
+        "raw": "https://raw.githubusercontent.com/mythic3011/rules/refs/heads/main/rule/HuggingFace_Download_Direct_Classical.yaml",
+        "immutable": "https://cdn.jsdelivr.net/gh/mythic3011/rules@{sha}/rule/HuggingFace_Download_Direct_Classical.yaml"
+      }
+    },
+    {
+      "path": "rule/Cursor_Download_Direct_Classical.yaml",
+      "urls": {
+        "rolling": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Cursor_Download_Direct_Classical.yaml",
+        "cdn": "https://cdn.jsdelivr.net/gh/mythic3011/rules@main/rule/Cursor_Download_Direct_Classical.yaml",
+        "raw": "https://raw.githubusercontent.com/mythic3011/rules/refs/heads/main/rule/Cursor_Download_Direct_Classical.yaml",
+        "immutable": "https://cdn.jsdelivr.net/gh/mythic3011/rules@{sha}/rule/Cursor_Download_Direct_Classical.yaml"
+      }
+    },
+    {
       "path": "rule/SSH_Direct_Classical.yaml",
       "urls": {
         "rolling": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/SSH_Direct_Classical.yaml",
@@ -226,24 +262,6 @@
         "cdn": "https://cdn.jsdelivr.net/gh/mythic3011/rules@main/rule/Gaming_Direct_Classical.yaml",
         "raw": "https://raw.githubusercontent.com/mythic3011/rules/refs/heads/main/rule/Gaming_Direct_Classical.yaml",
         "immutable": "https://cdn.jsdelivr.net/gh/mythic3011/rules@{sha}/rule/Gaming_Direct_Classical.yaml"
-      }
-    },
-    {
-      "path": "rule/HuggingFace_Download_Direct_Classical.yaml",
-      "urls": {
-        "rolling": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/HuggingFace_Download_Direct_Classical.yaml",
-        "cdn": "https://cdn.jsdelivr.net/gh/mythic3011/rules@main/rule/HuggingFace_Download_Direct_Classical.yaml",
-        "raw": "https://raw.githubusercontent.com/mythic3011/rules/refs/heads/main/rule/HuggingFace_Download_Direct_Classical.yaml",
-        "immutable": "https://cdn.jsdelivr.net/gh/mythic3011/rules@{sha}/rule/HuggingFace_Download_Direct_Classical.yaml"
-      }
-    },
-    {
-      "path": "rule/Cursor_Download_Direct_Classical.yaml",
-      "urls": {
-        "rolling": "https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Cursor_Download_Direct_Classical.yaml",
-        "cdn": "https://cdn.jsdelivr.net/gh/mythic3011/rules@main/rule/Cursor_Download_Direct_Classical.yaml",
-        "raw": "https://raw.githubusercontent.com/mythic3011/rules/refs/heads/main/rule/Cursor_Download_Direct_Classical.yaml",
-        "immutable": "https://cdn.jsdelivr.net/gh/mythic3011/rules@{sha}/rule/Cursor_Download_Direct_Classical.yaml"
       }
     },
     {

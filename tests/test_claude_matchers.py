@@ -21,23 +21,11 @@ EXPECTED_MATCHERS = (
     "DOMAIN-SUFFIX,claudemcpclient.com",
     "DOMAIN-SUFFIX,claudemcpcontent.com",
     "DOMAIN-SUFFIX,claudeusercontent.com",
-    "DOMAIN-SUFFIX,sentry.io",
-    "DOMAIN-SUFFIX,statsigapi.net",
-    "DOMAIN-SUFFIX,intercom.io",
-    "DOMAIN-SUFFIX,intercomcdn.com",
-    "DOMAIN,servd-anthropic-website.b-cdn.net",
-    "DOMAIN,anthropic.com.cdn.cloudflare.net",
     "DOMAIN,anthropic.auth0.com",
-    "DOMAIN,anthropic-com.ghost.io",
-    "DOMAIN,browser-intake-us5-datadoghq.com",
-    "DOMAIN,cdn.usefathom.com",
-    "DOMAIN-KEYWORD,datadog",
-    "DOMAIN-KEYWORD,sentry",
-    "DOMAIN-KEYWORD,sift",
-    "IP-CIDR,160.79.104.0/21",
-    "IP-CIDR,153.61.224.0/22",
-    "IP-CIDR,153.61.208.0/20",
-    "IP-CIDR6,2607:6bc0::/32",
+    "IP-CIDR,160.79.104.0/21,no-resolve",
+    "IP-CIDR,153.61.224.0/22,no-resolve",
+    "IP-CIDR,153.61.208.0/20,no-resolve",
+    "IP-CIDR6,2607:6bc0::/32,no-resolve",
 )
 
 
@@ -50,7 +38,18 @@ class ClaudeMatchersTest(unittest.TestCase):
     def test_matchers_and_geosites_are_canonical_and_deduplicated(self) -> None:
         self.assertEqual(self.claude.payload, EXPECTED_MATCHERS)
         self.assertEqual(len(self.claude.payload), len(set(self.claude.payload)))
-        self.assertEqual(self.claude.geosites, ("anthropic", "category-ntp"))
+        self.assertEqual(self.claude.geosites, ("anthropic",))
+        for forbidden in (
+            "DOMAIN-SUFFIX,sentry.io",
+            "DOMAIN-SUFFIX,statsigapi.net",
+            "DOMAIN-SUFFIX,intercom.io",
+            "DOMAIN-SUFFIX,intercomcdn.com",
+            "DOMAIN-KEYWORD,datadog",
+            "DOMAIN-KEYWORD,sentry",
+            "DOMAIN-KEYWORD,sift",
+        ):
+            self.assertNotIn(forbidden, self.claude.payload)
+        self.assertNotIn("category-ntp", self.claude.geosites)
 
     def test_documented_ipv4_ranges_are_covered(self) -> None:
         # https://platform.claude.com/docs/en/api/ip-addresses
@@ -83,7 +82,6 @@ class ClaudeMatchersTest(unittest.TestCase):
             [
                 ("RULE-SET", "AI_Claude_Classical", self.claude.group),
                 ("GEOSITE", "anthropic", self.claude.group),
-                ("GEOSITE", "category-ntp", self.claude.group),
             ],
         )
 

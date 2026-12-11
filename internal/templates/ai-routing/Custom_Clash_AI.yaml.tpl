@@ -30,7 +30,6 @@ proxy-providers:
       interval: 600
       url: https://cp.cloudflare.com/generate_204
     override:
-      skip-cert-verify: true
       udp: true
     exclude-filter: {{PROVIDER_NOISE_EXCLUDE_PATTERN}}
 
@@ -47,7 +46,7 @@ geodata-mode: true
 {{LOGGING_SECTION}}
 log-level: info
 ipv6: false
-external-controller: 0.0.0.0:9090
+external-controller: 127.0.0.1:9090
 {{SECRET_LINES}}
 
 {{PROFILE_SECTION}}

@@ -4,11 +4,12 @@
 # RULE-PROVIDER: Privacy_Guard_Classical
 # GROUP: ⛔ 拒絕
 # TOTAL: 7
-# SOURCE-DIGEST: 5680ba790ce2a62a2588c6106496fe6d6ec6ea0ead27df3e2842d86dea960f93
+# SOURCE-DIGEST: bcfd37372e0cc6a1c4ea773a6337a4bc8c34cd848b559f2546c9e1543349d1da
 
 # Reject captured IPv6 destinations to prevent literal IPv6 address bypasses.
 # Block captured DNS/DoT bypasses and standard STUN/TURN ports.
-# DOMAIN-KEYWORD,stun is a hostname heuristic; it can match unrelated names containing that token.
+# Keep the stun keyword block, except this exact campus tunnel hostname over TCP/10443.
+# The exception continues through normal routing; it does not override IPv6 or protected-port blocks.
 # Custom ports, obfuscated endpoints, and traffic outside the captured proxy path need separate controls.
 
 payload:
@@ -18,4 +19,4 @@ payload:
   - "DST-PORT,3478"
   - "DST-PORT,5349"
   - "DST-PORT,19302-19309"
-  - "DOMAIN-KEYWORD,stun"
+  - "AND,((DOMAIN-KEYWORD,stun),(NOT,((AND,((DOMAIN,puudstunnel.polyu.edu.hk),(NETWORK,TCP),(DST-PORT,10443))))))"

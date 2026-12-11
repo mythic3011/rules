@@ -39,7 +39,6 @@ proxy-providers:
       interval: 600  # 检查间隔（秒）
       url: https://cp.cloudflare.com/generate_204
     override:  # 覆写节点配置
-      skip-cert-verify: true  # 跳过证书验证
       udp: true  # 启用UDP
       # additional-prefix: "[provider1]"  # 为节点名添加前缀
       # additional-suffix: "test"  # 为节点名添加后缀
@@ -67,8 +66,8 @@ geodata-mode: true
 log-level: info
 # 是否启用 IPv6，true 表示支持 IPv6 流量
 ipv6: true
-# 外部控制器地址，用于 Web UI 和 API 访问，0.0.0.0:9090 表示监听所有网卡的 9090 端口
-external-controller: 0.0.0.0:9090
+# Keep the controller API on loopback; LAN proxy listeners are configured separately.
+external-controller: 127.0.0.1:9090
 
 # ==================== 配置文件存储 Profile ====================
 profile:

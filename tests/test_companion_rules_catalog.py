@@ -23,12 +23,14 @@ class CompanionRulesCatalogTest(unittest.TestCase):
             [rule.provider_key for rule in rules],
             [
                 "Privacy_Guard_Classical",
+                "Claude_Assets_Direct_Classical",
+                "Claude_Telemetry_Classical",
+                "HuggingFace_Download_Direct_Classical",
+                "Cursor_Download_Direct_Classical",
                 "SSH_Direct_Classical",
                 "SSH_Proxy_Classical",
                 "SSH_Process_Classical",
                 "Gaming_Direct_Classical",
-                "HuggingFace_Download_Direct_Classical",
-                "Cursor_Download_Direct_Classical",
                 "Finance_Stripe_Classical",
                 "Finance_PayPal_Classical",
                 "Finance_Wise_Classical",
@@ -39,11 +41,11 @@ class CompanionRulesCatalogTest(unittest.TestCase):
         )
         self.assertEqual(
             [rule.mihomo for rule in rules],
-            [True, True, True, False, True, True, True, True, True, True, True, True, True],
+            [True, True, True, True, True, True, True, False, True, True, True, True, True, True, True],
         )
         self.assertEqual(
             [rule.subconverter_cluster for rule in rules],
-            [None, "ssh", "ssh", None, "gaming", "downloads", "downloads", "finance", "finance", "finance", "finance", "finance", "finance"],
+            [None, "downloads", "downloads", "downloads", "downloads", "ssh", "ssh", None, "gaming", "finance", "finance", "finance", "finance", "finance", "finance"],
         )
         self.assertEqual(len(documents.companion_rules.process_rulesets), 4)
         self.assertTrue(documents.companion_rules.process_warning_lines)
@@ -112,7 +114,6 @@ class CompanionRulesCatalogTest(unittest.TestCase):
             [
                 ["SSH_Direct_Classical.yaml", "SSH_Proxy_Classical.yaml"],
                 ["Gaming_Direct_Classical.yaml"],
-                ["HuggingFace_Download_Direct_Classical.yaml", "Cursor_Download_Direct_Classical.yaml"],
                 [
                     "Finance_Stripe_Classical.yaml",
                     "Finance_PayPal_Classical.yaml",
@@ -121,6 +122,19 @@ class CompanionRulesCatalogTest(unittest.TestCase):
                     "Finance_IBKR_Classical.yaml",
                     "Finance_Alpaca_Classical.yaml",
                 ],
+            ],
+        )
+        pre_ai = [
+            rule.url.rsplit("/", 1)[-1]
+            for rule in plan.section("legacy-before").rules[:4]
+        ]
+        self.assertEqual(
+            pre_ai,
+            [
+                "Claude_Assets_Direct_Classical.yaml",
+                "Claude_Telemetry_Classical.yaml",
+                "HuggingFace_Download_Direct_Classical.yaml",
+                "Cursor_Download_Direct_Classical.yaml",
             ],
         )
 

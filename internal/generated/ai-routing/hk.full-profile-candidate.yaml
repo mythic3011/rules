@@ -21,7 +21,7 @@ geo-update-interval: 24
 geodata-mode: true
 log-level: info
 ipv6: false
-external-controller: 0.0.0.0:9090
+external-controller: 127.0.0.1:9090
 secret: ""
 profile:
   store-selected: true
@@ -51,7 +51,6 @@ proxy-providers:
       interval: 600
       url: https://cp.cloudflare.com/generate_204
     override:
-      skip-cert-verify: true
       udp: true
     exclude-filter: (?i)(剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)
 
@@ -180,10 +179,8 @@ proxy-groups:
       - 🇰🇷 韓國節點
       - 🌐 其他／未識別節點
       - ⛔ 拒絕
-    filter: "(?i)^(?!.*(?:🇭🇰|香港|Hong
-      Kong|Hong-Kong|\bHKG\b|\bHK\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subsc\
-      ription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Pan\
-      el|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$"
+    filter: (?i)^(?!.*(?:🇭🇰|香港|Hong
+      Kong|Hong-Kong|\bHKG\b|\bHK\b|剩余流量|剩餘流量|套餐到期|到期|流量[:：]|Traffic|Expire|Subscription|官网|官方|客服|Telegram|TG群|网址|網站|更新|失效|Invalid|USE|USED|TOTAL|EXPIRE|Panel|Channel|Author|公告|通知|邀请|邀請|返利|教程|使用说明|使用說明)).*$
     use:
       - provider1
   - name: 📌 固定節點
@@ -531,6 +528,10 @@ rules:
   - RULE-SET,Privacy_Guard_Classical,⛔ 拒絕
   - GEOSITE,private,🎯 全球直連
   - GEOIP,private,🎯 全球直連,no-resolve
+  - RULE-SET,Claude_Assets_Direct_Classical,🎯 全球直連
+  - RULE-SET,Claude_Telemetry_Classical,⛔ 拒絕
+  - RULE-SET,HuggingFace_Download_Direct_Classical,🎯 全球直連
+  - RULE-SET,Cursor_Download_Direct_Classical,🎯 全球直連
   - RULE-SET,Flow_Music_Classical,🎵 Flow Music
   - RULE-SET,AI_Claude_Classical,🔐 Claude Account Guard
   - RULE-SET,AI_ChatGPT_Classical,🤖 ChatGPT
@@ -549,8 +550,6 @@ rules:
   - RULE-SET,SSH_Direct_Classical,🎯 全球直連
   - RULE-SET,SSH_Proxy_Classical,🚀 手動選擇
   - RULE-SET,Gaming_Direct_Classical,🎯 全球直連
-  - RULE-SET,HuggingFace_Download_Direct_Classical,🎯 全球直連
-  - RULE-SET,Cursor_Download_Direct_Classical,🎯 全球直連
   - RULE-SET,Finance_Stripe_Classical,🔐 高風險帳戶
   - RULE-SET,Finance_PayPal_Classical,🔐 高風險帳戶
   - RULE-SET,Finance_Wise_Classical,🔐 高風險帳戶
@@ -573,6 +572,30 @@ rule-providers:
     type: http
     url: https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Privacy_Guard_Classical.yaml
     format: yaml
+  Claude_Assets_Direct_Classical:
+    behavior: classical
+    interval: 10800
+    type: http
+    url: https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Claude_Assets_Direct_Classical.yaml
+    format: yaml
+  Claude_Telemetry_Classical:
+    behavior: classical
+    interval: 10800
+    type: http
+    url: https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Claude_Telemetry_Classical.yaml
+    format: yaml
+  HuggingFace_Download_Direct_Classical:
+    behavior: classical
+    interval: 10800
+    type: http
+    url: https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/HuggingFace_Download_Direct_Classical.yaml
+    format: yaml
+  Cursor_Download_Direct_Classical:
+    behavior: classical
+    interval: 10800
+    type: http
+    url: https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Cursor_Download_Direct_Classical.yaml
+    format: yaml
   SSH_Direct_Classical:
     behavior: classical
     interval: 10800
@@ -590,18 +613,6 @@ rule-providers:
     interval: 10800
     type: http
     url: https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Gaming_Direct_Classical.yaml
-    format: yaml
-  HuggingFace_Download_Direct_Classical:
-    behavior: classical
-    interval: 10800
-    type: http
-    url: https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/HuggingFace_Download_Direct_Classical.yaml
-    format: yaml
-  Cursor_Download_Direct_Classical:
-    behavior: classical
-    interval: 10800
-    type: http
-    url: https://testingcf.jsdelivr.net/gh/mythic3011/rules@main/rule/Cursor_Download_Direct_Classical.yaml
     format: yaml
   Finance_Stripe_Classical:
     behavior: classical
