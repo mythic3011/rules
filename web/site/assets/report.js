@@ -29,17 +29,21 @@ export function initReportPage() {
     sourcesEl.replaceChildren(tr);
   }
 
-  if (!category) {
-    fail('Missing category query parameter.');
+  const trimmedCategory = category ? category.trim() : '';
+  if (!trimmedCategory || !/^[a-zA-Z0-9_-]+$/.test(trimmedCategory)) {
+    fail(trimmedCategory ? 'Invalid category query parameter.' : 'Missing category query parameter.');
     return;
   }
 
-  fetch(`./reports/${encodeURIComponent(category)}.summary.json`)
+  fetch(`./reports/${encodeURIComponent(trimmedCategory)}.summary.json`)
     .then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
     })
     .then((summary) => {
+      if (!summary || typeof summary !== 'object' || !Array.isArray(summary.sources)) {
+        throw new Error('Malformed category summary response.');
+      }
       titleEl.textContent = summary.category;
       leadEl.textContent = `Generated at ${summary.generated_at}. This view shows source provenance, final category size, and the exact output files produced for this block family.`;
 
@@ -121,7 +125,7 @@ export function initReportPage() {
           tdId.textContent = source.id;
 
           const tdCount = document.createElement('td');
-          tdCount.className = 'mono';
+          tdCount.className = 'mono num';
           tdCount.textContent = fmt(source.count);
 
           const tdFormat = document.createElement('td');

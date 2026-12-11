@@ -77,3 +77,26 @@ test('web/site HTML files include Pico CSS framework', () => {
     );
   }
 });
+
+test('web/site common helpers sanitize relative asset paths and validate CIDRs strictly', async () => {
+  const commonPath: string = '../web/site/assets/common.js';
+  const { safeRelativeAssetPath, parseCidrLine, safeUrl } = (await import(commonPath)) as {
+    safeRelativeAssetPath: (assetPath: unknown) => string | null;
+    parseCidrLine: (line: unknown) => string | null;
+    safeUrl: (url: unknown) => string | null;
+  };
+
+  assert.equal(safeRelativeAssetPath('dns/adblock.hosts.txt'), './dns/adblock.hosts.txt');
+  assert.equal(safeRelativeAssetPath('./rule/Clash/OpenAI.yaml'), './rule/Clash/OpenAI.yaml');
+  assert.equal(safeRelativeAssetPath('../secret.txt'), null);
+  assert.equal(safeRelativeAssetPath('javascript:alert(1)'), null);
+  assert.equal(safeRelativeAssetPath('/abs/path.txt'), null);
+
+  assert.equal(parseCidrLine('- IP-CIDR,1.2.3.0/24,no-resolve'), '1.2.3.0/24');
+  assert.equal(parseCidrLine('- IP-CIDR,1.2.3.4/249'), null);
+  assert.equal(parseCidrLine('- IP-CIDR,999.2.3.0/24'), null);
+
+  assert.equal(safeUrl('https://example.com/a?b=1'), 'https://example.com/a?b=1');
+  assert.equal(safeUrl('javascript:alert(1)'), null);
+  assert.equal(safeUrl('http://[invalid'), null);
+});

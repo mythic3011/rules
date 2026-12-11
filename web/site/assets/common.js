@@ -2,22 +2,44 @@
  * Network Ops Core - Shared Utilities
  */
 
+const NUMBER_FMT = new Intl.NumberFormat('en-US');
+
 export function fmt(n) {
-  return new Intl.NumberFormat('en-US').format(n || 0);
+  return NUMBER_FMT.format(n || 0);
 }
 
 export function safeUrl(url) {
   if (typeof url !== 'string') return null;
   const trimmed = url.trim();
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return null;
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function safeRelativeAssetPath(assetPath) {
+  if (typeof assetPath !== 'string') return null;
+  let normalized = assetPath.trim();
+  if (!normalized || normalized.startsWith('/') || /\\|[\u0000-\u001f\u007f]/u.test(normalized)) {
+    return null;
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(normalized)) return null;
+  if (normalized.startsWith('./')) normalized = normalized.slice(2);
+  const parts = normalized.split('/');
+  if (!parts.length || parts.some((part) => !part || part === '.' || part === '..')) {
+    return null;
+  }
+  return `./${parts.map((part) => encodeURIComponent(part)).join('/')}`;
 }
 
 export function isIPv4(input) {
   const parts = input.trim().split('.');
   return (
     parts.length === 4 &&
-    parts.every((part) => /^\d+$/.test(part) && Number(part) >= 0 && Number(part) <= 255)
+    parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255)
   );
 }
 
@@ -26,8 +48,16 @@ export function ipv4ToInt(ip) {
 }
 
 export function parseCidrLine(line) {
-  const match = line.match(/(\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2})/);
-  return match ? match[1] : null;
+  if (typeof line !== 'string') return null;
+  const match = line.match(/(?:^|[\s,'"-])(\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2})(?=$|[\s,'"#])/);
+  if (!match) return null;
+  const cidr = match[1];
+  const [base, prefixStr] = cidr.split('/');
+  const prefix = Number(prefixStr);
+  if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32 || !isIPv4(base)) {
+    return null;
+  }
+  return cidr;
 }
 
 export function cidrContains(ipInt, cidr) {

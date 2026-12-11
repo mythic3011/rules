@@ -1,4 +1,23 @@
-import { fmt, isIPv4, ipv4ToInt, parseCidrLine, cidrContains, buildSkippedReason } from './common.js';
+import { fmt, isIPv4, ipv4ToInt, parseCidrLine, safeRelativeAssetPath, buildSkippedReason } from './common.js';
+
+export function buildCidrPrefixBuckets(cidrs) {
+  const byPrefix = new Map();
+  for (const cidr of cidrs) {
+    const [base, prefixStr] = cidr.split('/');
+    const prefix = Number(prefixStr);
+    const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+    const net = (ipv4ToInt(base) & mask) >>> 0;
+    let bucket = byPrefix.get(prefix);
+    if (!bucket) {
+      bucket = { prefix, mask, nets: new Map() };
+      byPrefix.set(prefix, bucket);
+    }
+    const existing = bucket.nets.get(net);
+    if (existing) existing.push(cidr);
+    else bucket.nets.set(net, [cidr]);
+  }
+  return [...byPrefix.values()].sort((a, b) => b.prefix - a.prefix);
+}
 
 export function initIpLookupPage() {
   const queryEl = document.getElementById('query');
@@ -9,6 +28,8 @@ export function initIpLookupPage() {
 
   if (!queryEl || !runEl || !summaryEl || !matchesEl || !skippedEl) return;
 
+  let cachedIndexPromise = null;
+
   async function loadInventory() {
     const response = await fetch('./reports/rule-assets.json');
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -16,15 +37,50 @@ export function initIpLookupPage() {
   }
 
   async function loadCidrEntries(assetPath) {
-    const response = await fetch(`./${assetPath}`);
+    const safePath = safeRelativeAssetPath(assetPath);
+    if (!safePath) throw new Error(`Invalid asset path: ${assetPath}`);
+    const response = await fetch(safePath);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const text = await response.text();
-    return text
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line.startsWith('-'))
-      .map(parseCidrLine)
-      .filter(Boolean);
+    const cidrs = [];
+    for (const rawLine of text.split('\n')) {
+      const line = rawLine.trim();
+      if (!line.startsWith('-')) continue;
+      const cidr = parseCidrLine(line);
+      if (cidr) cidrs.push(cidr);
+    }
+    return buildCidrPrefixBuckets(cidrs);
+  }
+
+  function loadSearchIndex() {
+    if (!cachedIndexPromise) {
+      cachedIndexPromise = (async () => {
+        const inventory = await loadInventory();
+        const assets = Array.isArray(inventory?.assets) ? inventory.assets : [];
+        const searchedRaw = assets.filter(
+          (asset) => asset.searchable && asset.asset_class === 'cidr'
+        );
+        const skippedAssets = assets
+          .filter((asset) => !(asset.searchable && asset.asset_class === 'cidr'))
+          .map((asset) => ({
+            asset_path: asset.path,
+            asset_type: asset.asset_class,
+            reason: buildSkippedReason(asset),
+          }));
+        const searchedAssets = await Promise.all(
+          searchedRaw.map(async (asset) => ({
+            asset,
+            ruleSource: asset.path.split('/').pop(),
+            buckets: await loadCidrEntries(asset.path),
+          }))
+        );
+        return { searchedAssets, skippedAssets };
+      })().catch((err) => {
+        cachedIndexPromise = null;
+        throw err;
+      });
+    }
+    return cachedIndexPromise;
   }
 
   function renderSummary(result) {
@@ -162,38 +218,33 @@ export function initIpLookupPage() {
       return;
     }
 
-    const inventory = await loadInventory();
-    const searchedAssets = inventory.assets.filter(
-      (asset) => asset.searchable && asset.asset_class === 'cidr'
-    );
-    const skippedAssets = inventory.assets
-      .filter((asset) => !(asset.searchable && asset.asset_class === 'cidr'))
-      .map((asset) => ({
-        asset_path: asset.path,
-        asset_type: asset.asset_class,
-        reason: buildSkippedReason(asset),
-      }));
+    const { searchedAssets, skippedAssets } = await loadSearchIndex();
 
     const ipInt = ipv4ToInt(query);
     const matches = [];
 
-    for (const asset of searchedAssets) {
-      const cidrs = await loadCidrEntries(asset.path);
-      for (const cidr of cidrs) {
-        if (!cidrContains(ipInt, cidr)) continue;
-        const exact = cidr.endsWith('/32');
-        matches.push({
-          asset_path: asset.path,
-          asset_type: asset.asset_class,
-          matched_by: exact ? 'exact_ip' : 'cidr_contains',
-          matched_network: cidr,
-          rule_source: asset.path.split('/').pop(),
-          priority: exact ? 10 : 20,
-        });
+    for (const { asset, ruleSource, buckets } of searchedAssets) {
+      for (const bucket of buckets) {
+        const net = (ipInt & bucket.mask) >>> 0;
+        const matchedCidrs = bucket.nets.get(net);
+        if (!matchedCidrs) continue;
+        const exact = bucket.prefix === 32;
+        for (const cidr of matchedCidrs) {
+          matches.push({
+            asset_path: asset.path,
+            asset_type: asset.asset_class,
+            matched_by: exact ? 'exact_ip' : 'cidr_contains',
+            matched_network: cidr,
+            rule_source: ruleSource,
+            priority: exact ? 10 : 20,
+          });
+        }
       }
     }
 
-    matches.sort((a, b) => a.priority - b.priority || a.rule_source.localeCompare(b.rule_source));
+    matches.sort((a, b) => (
+      a.priority - b.priority || (a.rule_source < b.rule_source ? -1 : a.rule_source > b.rule_source ? 1 : 0)
+    ));
 
     const result = {
       query,

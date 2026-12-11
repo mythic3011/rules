@@ -1,4 +1,4 @@
-import { fmt } from './common.js';
+import { fmt, safeRelativeAssetPath } from './common.js';
 
 export function initOverviewPage() {
   const rowsEl = document.querySelector('#rows');
@@ -21,25 +21,32 @@ export function initOverviewPage() {
         tdCategory.append(aCategory);
 
         const tdDomains = document.createElement('td');
-        tdDomains.className = 'mono';
+        tdDomains.className = 'mono num';
         tdDomains.textContent = fmt(item.final_domain_count);
 
         const tdSources = document.createElement('td');
-        tdSources.className = 'mono';
+        tdSources.className = 'mono num';
         tdSources.textContent = fmt(item.source_count);
 
         const tdOutputs = document.createElement('td');
-        const aHosts = document.createElement('a');
-        aHosts.href = `./${encodeURIComponent(item.hosts_output)}`;
-        aHosts.className = 'badge badge-cyan';
-        aHosts.textContent = 'hosts';
+        const hostsHref = safeRelativeAssetPath(item.hosts_output);
+        if (hostsHref) {
+          const aHosts = document.createElement('a');
+          aHosts.href = hostsHref;
+          aHosts.className = 'badge badge-cyan';
+          aHosts.textContent = 'hosts';
+          tdOutputs.append(aHosts);
+        }
 
-        const aClash = document.createElement('a');
-        aClash.href = `./${encodeURIComponent(item.clash_output)}`;
-        aClash.className = 'badge badge-purple';
-        aClash.textContent = 'clash';
-
-        tdOutputs.append(aHosts, ' ', aClash);
+        const clashHref = safeRelativeAssetPath(item.clash_output);
+        if (clashHref) {
+          if (tdOutputs.childNodes.length) tdOutputs.append(' ');
+          const aClash = document.createElement('a');
+          aClash.href = clashHref;
+          aClash.className = 'badge badge-purple';
+          aClash.textContent = 'clash';
+          tdOutputs.append(aClash);
+        }
         tr.append(tdCategory, tdDomains, tdSources, tdOutputs);
         fragment.append(tr);
       }
