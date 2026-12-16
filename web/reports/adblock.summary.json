@@ -1,6 +1,6 @@
 {
   "category": "adblock",
-  "generated_at": "2026-12-15T23:30:44Z",
+  "generated_at": "2026-12-16T14:39:16Z",
   "source_config": "internal/config/filtering/sources/adblock.yaml",
   "custom_source_config": "internal/config/filtering/sources/custom/adblock.yaml",
   "allowlist": "dns/local_allowlist.txt",
@@ -9,12 +9,12 @@
   "hosts_output": "dns/adblock.hosts.txt",
   "clash_output": "rule/Ads_Lite_Domain.yaml",
   "clash_name": "Ads_Lite_Domain",
-  "upstream_unique_count": 128070,
+  "upstream_unique_count": 128083,
   "local_blocklist_count": 0,
   "allowlist_count": 0,
-  "merged_pre_allowlist_count": 128070,
-  "post_allowlist_count": 128070,
-  "final_domain_count": 127951,
+  "merged_pre_allowlist_count": 128083,
+  "post_allowlist_count": 128083,
+  "final_domain_count": 127964,
   "clash_seed_count": 10,
   "clash_domain_count": 10,
   "sources": [
@@ -24,7 +24,7 @@
       "priority": 10,
       "url": "https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_small.txt",
       "homepage": "https://oisd.nl/",
-      "count": 68830
+      "count": 68841
     },
     {
       "id": "anti_ad_dnsmasq",
