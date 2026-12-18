@@ -6,7 +6,7 @@ sources:
   local-rules:
     label: mythic3011 generated AI rules
     repository: mythic3011/rules
-    revision: 0e9631339904f4a989c884781570b5756d82c9a3
+    revision: 8042eac2a9dfe17bb3fcc2a4f22c87b8362a4593
     rawBaseUrl: https://raw.githubusercontent.com/mythic3011/rules
 proxyProviders:
   provider1:

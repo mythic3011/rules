@@ -7,7 +7,9 @@ import unittest
 import yaml
 
 from ai_profiles_test_support import (
+    ROOT,
     copy_catalog,
+    find_service,
     load_generator,
     read_json,
     write_json,
@@ -42,6 +44,28 @@ class GoogleFinanceCatalogTest(unittest.TestCase):
                 validate_service_payload_scope(service)
                 if service.fail_closed:
                     self.assertFalse(service.direct_relaxed)
+
+    def test_gemini_page_and_scripts_share_the_google_ai_route(self) -> None:
+        service = find_service(self.catalog, "gemini")
+        payload = yaml.safe_load((ROOT / "rule" / service.file).read_text(encoding="utf-8"))["payload"]
+        self.assertEqual(service.group, "🤖 Google AI")
+        self.assertIn("DOMAIN,gemini.google.com", payload)
+        self.assertIn("DOMAIN-SUFFIX,gemini.gstatic.com", payload)
+        for host in ("fonts.gstatic.com", "www.gstatic.com", "play.google.com", "gemini.gstatic.com.example"):
+            for entry in payload:
+                kind, value = entry.split(",", 1)
+                matched = ((kind == "DOMAIN" and host == value)
+                           or (kind == "DOMAIN-SUFFIX" and (host == value or host.endswith("." + value)))
+                           or (kind == "DOMAIN-KEYWORD" and value in host))
+                self.assertFalse(matched, (host, entry))
+        for strict in (False, True):
+            profile = yaml.safe_load(MODULE.render_yaml(strict=strict))
+            self.assertIn(f"RULE-SET,{service.provider_key},{service.group}", profile["rules"])
+            self.assertTrue(profile["rule-providers"][service.provider_key]["url"].endswith(f"/{service.file}"))
+        self.assertTrue(any(
+            line.startswith(f"ruleset={service.group},") and f"/{service.file}," in line
+            for line in MODULE.render_ini().splitlines()
+        ))
 
     def test_google_ai_extensions_project_through_existing_pipeline(self) -> None:
         relaxed_doc = yaml.safe_load(MODULE.render_yaml(strict=False))
