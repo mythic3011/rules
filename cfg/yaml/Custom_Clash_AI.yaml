@@ -75,10 +75,24 @@ dns:
   listen: "0.0.0.0:7874"
   ipv6: false
   enhanced-mode: "fake-ip"
-  fake-ip-range: "198.18.0.1/16"
+  fake-ip-range: "10.12.0.1/16"
   fake-ip-filter:
     - "*.lan"
     - "localhost.ptlogin2.qq.com"
+    - "+.youtube.com"
+    - "+.ytimg.com"
+    - "+.googlevideo.com"
+    - "youtubei.googleapis.com"
+    - "yt3.ggpht.com"
+    - "yt3.googleusercontent.com"
+    - "fonts.googleapis.com"
+    - "fonts.gstatic.com"
+    - "www.gstatic.com"
+    - "accounts.google.com"
+    - "play.google.com"
+    - "www.google.com"
+    - "www.google.com.hk"
+    - "+.challenges.cloudflare.com"
   fake-ip-filter-mode: "blacklist"
   use-system-hosts: false
   respect-rules: false

@@ -77,8 +77,8 @@ class MihomoTemplateTest(unittest.TestCase):
 
     def test_default_yaml_bytes_remain_legacy_and_language_is_validated(self) -> None:
         if not os.environ.get("OPENCLASH_SECRET", "").strip():
-            self.assertEqual(hashlib.sha256(MODULE.render_yaml(strict=False).encode()).hexdigest(), "25478bff2a6b66e12424481fe2e9599d7c6e17ea6aaed9e211743fd755521cb2")
-            self.assertEqual(hashlib.sha256(MODULE.render_yaml(strict=True).encode()).hexdigest(), "7f7432ebdb0203ced08f241ccc5ab9d5f3fbc21cf5a52c31eae61bba7152f99e")
+            self.assertEqual(hashlib.sha256(MODULE.render_yaml(strict=False).encode()).hexdigest(), "a9cc13c8b23d38ad67fa3dbff0a8f6d54c69d5b9ec5a108c60be85b6d49e8e80")
+            self.assertEqual(hashlib.sha256(MODULE.render_yaml(strict=True).encode()).hexdigest(), "3715d4603f1cd3b2bc421cd3c55321d5df49cf5249e5ac91de2c83477953355a")
         with self.assertRaisesRegex(ValueError, "Unsupported profile language"):
             MODULE.render_yaml(strict=False, language="fr")
 

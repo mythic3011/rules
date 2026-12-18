@@ -1,5 +1,5 @@
 #NON-STANDALONE AI ROUTING FRAGMENT
-#PROVENANCE: VPSDance AI rules (VPSDance/ai-proxy-rules@d07cac190c33e7914ba7adaf7e7c14298fba7024), mythic3011 generated AI rules (mythic3011/rules@0e9631339904f4a989c884781570b5756d82c9a3)
+#PROVENANCE: VPSDance AI rules (VPSDance/ai-proxy-rules@d07cac190c33e7914ba7adaf7e7c14298fba7024), mythic3011 generated AI rules (mythic3011/rules@8042eac2a9dfe17bb3fcc2a4f22c87b8362a4593)
 #EXTERNAL PROXY PROVIDERS: provider1
 #Global MATCH remains owned by the Python generator.
 
@@ -297,7 +297,7 @@ rule-providers:
     behavior: classical
     format: yaml
     interval: 10800
-    url: https://raw.githubusercontent.com/mythic3011/rules/0e9631339904f4a989c884781570b5756d82c9a3/rule/AI_Gemini_Classical.yaml
+    url: https://raw.githubusercontent.com/mythic3011/rules/8042eac2a9dfe17bb3fcc2a4f22c87b8362a4593/rule/AI_Gemini_Classical.yaml
   AI_Grok_Classical:
     type: http
     behavior: classical
@@ -315,13 +315,13 @@ rule-providers:
     behavior: classical
     format: yaml
     interval: 10800
-    url: https://raw.githubusercontent.com/mythic3011/rules/0e9631339904f4a989c884781570b5756d82c9a3/rule/AI_NotebookLM_Classical.yaml
+    url: https://raw.githubusercontent.com/mythic3011/rules/8042eac2a9dfe17bb3fcc2a4f22c87b8362a4593/rule/AI_NotebookLM_Classical.yaml
   AI_OpenCode_Classical:
     type: http
     behavior: classical
     format: yaml
     interval: 10800
-    url: https://raw.githubusercontent.com/mythic3011/rules/0e9631339904f4a989c884781570b5756d82c9a3/rule/AI_OpenCode_Classical.yaml
+    url: https://raw.githubusercontent.com/mythic3011/rules/8042eac2a9dfe17bb3fcc2a4f22c87b8362a4593/rule/AI_OpenCode_Classical.yaml
   AI_Perplexity_Classical:
     type: http
     behavior: classical
@@ -345,7 +345,7 @@ rule-providers:
     behavior: classical
     format: yaml
     interval: 10800
-    url: https://raw.githubusercontent.com/mythic3011/rules/0e9631339904f4a989c884781570b5756d82c9a3/rule/Flow_Music_Classical.yaml
+    url: https://raw.githubusercontent.com/mythic3011/rules/8042eac2a9dfe17bb3fcc2a4f22c87b8362a4593/rule/Flow_Music_Classical.yaml
 dns:
   respect-rules: true
   default-nameserver:

@@ -8,10 +8,24 @@
   "listen": "0.0.0.0:7874",
   "ipv6": false,
   "enhancedMode": "fake-ip",
-  "fakeIpRange": "198.18.0.1/16",
+  "fakeIpRange": "10.12.0.1/16",
   "fakeIpFilter": [
     "*.lan",
-    "localhost.ptlogin2.qq.com"
+    "localhost.ptlogin2.qq.com",
+    "+.youtube.com",
+    "+.ytimg.com",
+    "+.googlevideo.com",
+    "youtubei.googleapis.com",
+    "yt3.ggpht.com",
+    "yt3.googleusercontent.com",
+    "fonts.googleapis.com",
+    "fonts.gstatic.com",
+    "www.gstatic.com",
+    "accounts.google.com",
+    "play.google.com",
+    "www.google.com",
+    "www.google.com.hk",
+    "+.challenges.cloudflare.com"
   ],
   "fakeIpFilterMode": "blacklist"
 }

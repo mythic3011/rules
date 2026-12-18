@@ -60,10 +60,24 @@ dns:
   listen: 0.0.0.0:7874
   ipv6: false
   enhanced-mode: fake-ip
-  fake-ip-range: 198.18.0.1/16
+  fake-ip-range: 10.12.0.1/16
   fake-ip-filter:
     - "*.lan"
     - localhost.ptlogin2.qq.com
+    - +.youtube.com
+    - +.ytimg.com
+    - +.googlevideo.com
+    - youtubei.googleapis.com
+    - yt3.ggpht.com
+    - yt3.googleusercontent.com
+    - fonts.googleapis.com
+    - fonts.gstatic.com
+    - www.gstatic.com
+    - accounts.google.com
+    - play.google.com
+    - www.google.com
+    - www.google.com.hk
+    - +.challenges.cloudflare.com
   fake-ip-filter-mode: blacklist
   use-system-hosts: false
   respect-rules: false
@@ -690,7 +704,7 @@ rule-providers:
     behavior: classical
     format: yaml
     interval: 10800
-    url: https://raw.githubusercontent.com/mythic3011/rules/0e9631339904f4a989c884781570b5756d82c9a3/rule/AI_Gemini_Classical.yaml
+    url: https://raw.githubusercontent.com/mythic3011/rules/8042eac2a9dfe17bb3fcc2a4f22c87b8362a4593/rule/AI_Gemini_Classical.yaml
   AI_Grok_Classical:
     type: http
     behavior: classical
@@ -708,13 +722,13 @@ rule-providers:
     behavior: classical
     format: yaml
     interval: 10800
-    url: https://raw.githubusercontent.com/mythic3011/rules/0e9631339904f4a989c884781570b5756d82c9a3/rule/AI_NotebookLM_Classical.yaml
+    url: https://raw.githubusercontent.com/mythic3011/rules/8042eac2a9dfe17bb3fcc2a4f22c87b8362a4593/rule/AI_NotebookLM_Classical.yaml
   AI_OpenCode_Classical:
     type: http
     behavior: classical
     format: yaml
     interval: 10800
-    url: https://raw.githubusercontent.com/mythic3011/rules/0e9631339904f4a989c884781570b5756d82c9a3/rule/AI_OpenCode_Classical.yaml
+    url: https://raw.githubusercontent.com/mythic3011/rules/8042eac2a9dfe17bb3fcc2a4f22c87b8362a4593/rule/AI_OpenCode_Classical.yaml
   AI_Perplexity_Classical:
     type: http
     behavior: classical
@@ -738,4 +752,4 @@ rule-providers:
     behavior: classical
     format: yaml
     interval: 10800
-    url: https://raw.githubusercontent.com/mythic3011/rules/0e9631339904f4a989c884781570b5756d82c9a3/rule/Flow_Music_Classical.yaml
+    url: https://raw.githubusercontent.com/mythic3011/rules/8042eac2a9dfe17bb3fcc2a4f22c87b8362a4593/rule/Flow_Music_Classical.yaml

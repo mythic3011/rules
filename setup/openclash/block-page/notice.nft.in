@@ -1,0 +1,10 @@
+chain routing_notice_redirect {
+    type nat hook output priority dstnat - 10; policy accept;
+    ip daddr @SINK_IP@ meta skgid @MIHOMO_GID@ tcp dport 80 counter redirect to :@SINK_PORT@
+}
+
+chain routing_notice_reject {
+    type filter hook output priority filter - 10; policy accept;
+    ip daddr @SINK_IP@ counter reject
+    ip6 daddr @SINK_IP6@ counter reject
+}
