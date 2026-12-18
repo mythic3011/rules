@@ -39,3 +39,5 @@ sh /tmp/mythic3011-rules-install.sh --profile ai-balanced --install
 The installer only downloads the file. It deliberately does not select the profile, modify routing state, or restart OpenClash.
 
 Use `--profile ai-strict` for the fail-closed variant.
+
+For a router running AdGuard Home, see [OpenClash DIRECT DNS and block pages](openclash/block-page/README.md). This optional overlay also handles TCP-only SOCKS5 routes and private fake-IP pools.
