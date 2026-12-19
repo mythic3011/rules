@@ -2,18 +2,18 @@
 # REPO: https://github.com/mythic3011/rules
 # SOURCE: https://github.com/mythic3011/rules/blob/main/internal/python/generate_adblock_outputs.py
 # CATEGORY: telemetry
-# GENERATED_AT: 2026-12-18T09:53:49Z
-# TOTAL: 2189
+# GENERATED_AT: 2026-12-19T09:28:37Z
+# TOTAL: 2185
 # FORMAT: hosts
-# UPSTREAM hagezi_native_apple: 98
+# UPSTREAM hagezi_native_apple: 97
 # UPSTREAM hagezi_native_apple HOMEPAGE: https://github.com/hagezi/dns-blocklists
 # UPSTREAM hagezi_native_huawei: 147
 # UPSTREAM hagezi_native_huawei HOMEPAGE: https://github.com/hagezi/dns-blocklists
-# UPSTREAM hagezi_native_oppo_realme: 514
+# UPSTREAM hagezi_native_oppo_realme: 512
 # UPSTREAM hagezi_native_oppo_realme HOMEPAGE: https://github.com/hagezi/dns-blocklists
 # UPSTREAM hagezi_native_samsung: 194
 # UPSTREAM hagezi_native_samsung HOMEPAGE: https://github.com/hagezi/dns-blocklists
-# UPSTREAM hagezi_native_tiktok: 542
+# UPSTREAM hagezi_native_tiktok: 541
 # UPSTREAM hagezi_native_tiktok HOMEPAGE: https://github.com/hagezi/dns-blocklists
 # UPSTREAM hagezi_native_vivo: 299
 # UPSTREAM hagezi_native_vivo HOMEPAGE: https://github.com/hagezi/dns-blocklists
@@ -367,8 +367,6 @@
 0.0.0.0 awsusor0-cdn.fds-ssl.api.xiaomi.com
 0.0.0.0 az.appstore.vivo.com.cn
 0.0.0.0 b2banalytics.samsungknox.com
-0.0.0.0 bdapi-ads-in.heytapmobile.com
-0.0.0.0 bdapi-ads-sg.heytapmobile.com
 0.0.0.0 bdapi-ads.realmemobile.com
 0.0.0.0 bdapi-in-ads.realmemobile.com
 0.0.0.0 bds.snssdk.com
@@ -899,7 +897,6 @@
 0.0.0.0 iadmoo.apple.com
 0.0.0.0 iadsdk.apple.com
 0.0.0.0 iadsdk.apple.com.akadns.net
-0.0.0.0 iadsdk.apple.com.edgekey.net
 0.0.0.0 iadworkbench.apple.com
 0.0.0.0 icosa-service-eu.allawnos.com
 0.0.0.0 icosa-service-fr-01.allawnos.com
@@ -1045,7 +1042,6 @@
 0.0.0.0 live-video-log16-normal-useast5.tiktokv.us
 0.0.0.0 live-video-log16-normal-useastred.tiktokv.eu
 0.0.0.0 live.miphone.pandora.xiaomi.com
-0.0.0.0 location-i18n.tiktok.com
 0.0.0.0 location-i18n.tiktokv.com
 0.0.0.0 location-ie.tiktokv.eu
 0.0.0.0 location-sg.tiktokv.com
