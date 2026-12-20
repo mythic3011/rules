@@ -1,6 +1,6 @@
 {
   "category": "telemetry",
-  "generated_at": "2026-12-19T09:28:37Z",
+  "generated_at": "2026-12-20T09:36:24Z",
   "source_config": "internal/config/filtering/sources/telemetry.yaml",
   "custom_source_config": "internal/config/filtering/sources/custom/telemetry.yaml",
   "allowlist": "dns/local_telemetry_allowlist.txt",
@@ -9,12 +9,12 @@
   "hosts_output": "dns/telemetry.hosts.txt",
   "clash_output": "rule/Telemetry_Lite_Domain.yaml",
   "clash_name": "Telemetry_Lite_Domain",
-  "upstream_unique_count": 2154,
+  "upstream_unique_count": 2155,
   "local_blocklist_count": 47,
   "allowlist_count": 0,
-  "merged_pre_allowlist_count": 2186,
-  "post_allowlist_count": 2186,
-  "final_domain_count": 2185,
+  "merged_pre_allowlist_count": 2187,
+  "post_allowlist_count": 2187,
+  "final_domain_count": 2186,
   "clash_seed_count": 5,
   "clash_domain_count": 46,
   "sources": [
@@ -72,7 +72,7 @@
       "priority": 70,
       "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.xiaomi.txt",
       "homepage": "https://github.com/hagezi/dns-blocklists",
-      "count": 364
+      "count": 365
     }
   ]
 }

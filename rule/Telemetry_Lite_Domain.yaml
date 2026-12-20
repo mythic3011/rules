@@ -2,8 +2,8 @@
 # REPO: https://github.com/mythic3011/rules
 # SOURCE: https://github.com/mythic3011/rules/blob/main/internal/python/generate_adblock_outputs.py
 # CATEGORY: telemetry
-# GENERATED_AT: 2026-12-19T09:28:37Z
-# TOTAL: 2185
+# GENERATED_AT: 2026-12-20T09:36:24Z
+# TOTAL: 2186
 # FORMAT: Clash Domain Rule Provider (Telemetry_Lite_Domain)
 # UPSTREAM hagezi_native_apple: 97
 # UPSTREAM hagezi_native_apple HOMEPAGE: https://github.com/hagezi/dns-blocklists
@@ -17,7 +17,7 @@
 # UPSTREAM hagezi_native_tiktok HOMEPAGE: https://github.com/hagezi/dns-blocklists
 # UPSTREAM hagezi_native_vivo: 299
 # UPSTREAM hagezi_native_vivo HOMEPAGE: https://github.com/hagezi/dns-blocklists
-# UPSTREAM hagezi_native_xiaomi: 364
+# UPSTREAM hagezi_native_xiaomi: 365
 # UPSTREAM hagezi_native_xiaomi HOMEPAGE: https://github.com/hagezi/dns-blocklists
 
 payload:
