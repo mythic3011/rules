@@ -2,8 +2,8 @@
 # REPO: https://github.com/mythic3011/rules
 # SOURCE: https://github.com/mythic3011/rules/blob/main/internal/python/generate_adblock_outputs.py
 # CATEGORY: telemetry
-# GENERATED_AT: 2026-12-25T10:53:02Z
-# TOTAL: 2186
+# GENERATED_AT: 2026-12-26T10:23:44Z
+# TOTAL: 2184
 # FORMAT: hosts
 # UPSTREAM hagezi_native_apple: 97
 # UPSTREAM hagezi_native_apple HOMEPAGE: https://github.com/hagezi/dns-blocklists
@@ -13,11 +13,11 @@
 # UPSTREAM hagezi_native_oppo_realme HOMEPAGE: https://github.com/hagezi/dns-blocklists
 # UPSTREAM hagezi_native_samsung: 194
 # UPSTREAM hagezi_native_samsung HOMEPAGE: https://github.com/hagezi/dns-blocklists
-# UPSTREAM hagezi_native_tiktok: 541
+# UPSTREAM hagezi_native_tiktok: 540
 # UPSTREAM hagezi_native_tiktok HOMEPAGE: https://github.com/hagezi/dns-blocklists
 # UPSTREAM hagezi_native_vivo: 299
 # UPSTREAM hagezi_native_vivo HOMEPAGE: https://github.com/hagezi/dns-blocklists
-# UPSTREAM hagezi_native_xiaomi: 365
+# UPSTREAM hagezi_native_xiaomi: 364
 # UPSTREAM hagezi_native_xiaomi HOMEPAGE: https://github.com/hagezi/dns-blocklists
 
 0.0.0.0 0001-metrics1-data-hicloud-com.geac.dbankedge.cn
@@ -1560,7 +1560,6 @@
 0.0.0.0 ottl7-l2.pandora.xiaomi.com
 0.0.0.0 oversea-nebula-in.heytapmobi.com
 0.0.0.0 oversea-nebula-sg.heytapmobi.com
-0.0.0.0 p.sec.miui.com
 0.0.0.0 p.www.xiaomi.com
 0.0.0.0 p16-ad.byteoversea.com
 0.0.0.0 p19-tiktok-ads-sg.tiktokcdn.com
@@ -1681,7 +1680,6 @@
 0.0.0.0 rtlog16-normal-useast8.tiktokv.us
 0.0.0.0 rtlog16-normal-useast8.us.tiktokv.com
 0.0.0.0 rtlog16-normal-useastred.tiktokv.eu
-0.0.0.0 rtlog16-normal-useastred.tiktokv.eu.intern.schreinereistumpf.de
 0.0.0.0 rtlog16-normal-zr-alisg.tiktokv.com
 0.0.0.0 rtlog16-normal-zr-useast1a.tiktokv.com
 0.0.0.0 rtlog16-normal-zr.tiktokv.com
