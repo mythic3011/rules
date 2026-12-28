@@ -1,6 +1,6 @@
 {
   "category": "telemetry",
-  "generated_at": "2026-12-27T10:33:54Z",
+  "generated_at": "2026-12-28T11:58:42Z",
   "source_config": "internal/config/filtering/sources/telemetry.yaml",
   "custom_source_config": "internal/config/filtering/sources/custom/telemetry.yaml",
   "allowlist": "dns/local_telemetry_allowlist.txt",

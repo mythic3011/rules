@@ -1,6 +1,6 @@
 {
   "category": "tracking",
-  "generated_at": "2026-12-27T10:33:54Z",
+  "generated_at": "2026-12-28T11:58:42Z",
   "source_config": "internal/config/filtering/sources/tracking.yaml",
   "custom_source_config": "internal/config/filtering/sources/custom/tracking.yaml",
   "allowlist": "dns/local_tracking_allowlist.txt",
@@ -9,12 +9,12 @@
   "hosts_output": "dns/tracking.hosts.txt",
   "clash_output": "rule/Tracking_Lite_Domain.yaml",
   "clash_name": "Tracking_Lite_Domain",
-  "upstream_unique_count": 122020,
+  "upstream_unique_count": 122131,
   "local_blocklist_count": 0,
   "allowlist_count": 0,
-  "merged_pre_allowlist_count": 122020,
-  "post_allowlist_count": 122020,
-  "final_domain_count": 121983,
+  "merged_pre_allowlist_count": 122131,
+  "post_allowlist_count": 122131,
+  "final_domain_count": 122094,
   "clash_seed_count": 8,
   "clash_domain_count": 8,
   "sources": [
@@ -24,7 +24,7 @@
       "priority": 10,
       "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.mini.txt",
       "homepage": "https://github.com/hagezi/dns-blocklists",
-      "count": 122020
+      "count": 122131
     }
   ]
 }
