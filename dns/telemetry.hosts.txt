@@ -2,8 +2,8 @@
 # REPO: https://github.com/mythic3011/rules
 # SOURCE: https://github.com/mythic3011/rules/blob/main/internal/python/generate_adblock_outputs.py
 # CATEGORY: telemetry
-# GENERATED_AT: 2026-12-28T11:58:42Z
-# TOTAL: 2184
+# GENERATED_AT: 2026-12-29T11:23:14Z
+# TOTAL: 2193
 # FORMAT: hosts
 # UPSTREAM hagezi_native_apple: 97
 # UPSTREAM hagezi_native_apple HOMEPAGE: https://github.com/hagezi/dns-blocklists
@@ -17,7 +17,7 @@
 # UPSTREAM hagezi_native_tiktok HOMEPAGE: https://github.com/hagezi/dns-blocklists
 # UPSTREAM hagezi_native_vivo: 299
 # UPSTREAM hagezi_native_vivo HOMEPAGE: https://github.com/hagezi/dns-blocklists
-# UPSTREAM hagezi_native_xiaomi: 364
+# UPSTREAM hagezi_native_xiaomi: 373
 # UPSTREAM hagezi_native_xiaomi HOMEPAGE: https://github.com/hagezi/dns-blocklists
 
 0.0.0.0 0001-metrics1-data-hicloud-com.geac.dbankedge.cn
@@ -183,6 +183,7 @@
 0.0.0.0 album-sg01a.ocloud.heytapmobi.com
 0.0.0.0 alliance-adreq-asia.vivoglobal.com
 0.0.0.0 alliance-adreq-in.vivoglobal.com
+0.0.0.0 ams-howl.api.intl.miui.com
 0.0.0.0 analytics-api.samsunghealthcn.com
 0.0.0.0 analytics-attribution-va.tiktok.com
 0.0.0.0 analytics-attribution-va.tiktok.com.edgekey.net
@@ -258,6 +259,7 @@
 0.0.0.0 api-id.play.heytapmobile.com
 0.0.0.0 api-id.theme.heytapmobi.com
 0.0.0.0 api-id.theme.heytapmobile.com
+0.0.0.0 api-partners.kindred.co
 0.0.0.0 api-rec.stellar.intl.miui.com
 0.0.0.0 api.accelerator.intl.miui.com
 0.0.0.0 api.ad.xiaomi.com
@@ -283,6 +285,7 @@
 0.0.0.0 api.mintbrs.intl.miui.com
 0.0.0.0 api.miui.security.xiaomi.com
 0.0.0.0 api.muc.intl.miui.com
+0.0.0.0 api.newsfeed.intl.miui.com
 0.0.0.0 api.runestone.samsung.com
 0.0.0.0 api.sec.miui.com
 0.0.0.0 api.setting.intl.miui.com
@@ -740,6 +743,7 @@
 0.0.0.0 events-dre.op.hicloud.com
 0.0.0.0 events.miui.com
 0.0.0.0 events.redditmedia.com
+0.0.0.0 events.viuing.io
 0.0.0.0 ex-adreq-asia.vivoglobal.com
 0.0.0.0 ex-adreq-in.vivoglobal.com
 0.0.0.0 ex-romsp-unifyconfig.vivoglobal.com
@@ -989,6 +993,7 @@
 0.0.0.0 in-vpushonrt-stsdk.vivoglobal.com
 0.0.0.0 in-vpushort-stsdk.vivoglobal.com
 0.0.0.0 in.tv.global.mi.com
+0.0.0.0 ind-howl.api.intl.miui.com
 0.0.0.0 india.miui.com
 0.0.0.0 inf.miui.com
 0.0.0.0 info.analysis.kp.sec.miui.com
@@ -1011,6 +1016,8 @@
 0.0.0.0 jupiter.intl.sys.miui.com
 0.0.0.0 jupiter.rus.sys.miui.com
 0.0.0.0 jupiter.sys.miui.com
+0.0.0.0 kaikai-now.eu.cosmose.co
+0.0.0.0 kaikai-now.sg.cosmose.co
 0.0.0.0 kpu.samsungelectronics.com
 0.0.0.0 kuyun.com
 0.0.0.0 kz-analyzer-appstore.vivoglobal.com
@@ -1100,6 +1107,7 @@
 0.0.0.0 log-va.tiktokv.com
 0.0.0.0 log.byteoversea.com
 0.0.0.0 log.capcutapi.us
+0.0.0.0 log.lscreenc.com
 0.0.0.0 log.snssdk.com
 0.0.0.0 log.tiktokv.com
 0.0.0.0 log.tiktokv.eu
@@ -1371,8 +1379,6 @@
 0.0.0.0 mistat.xiaomi.com
 0.0.0.0 mistat.xiaomi.com.download.ks-cdn.com
 0.0.0.0 mistat.xiaomi.com.mgslb.com
-0.0.0.0 miui-l7-data-other-c3.pt.miui.com
-0.0.0.0 miui-l7-data-other.pt.miui.com
 0.0.0.0 miui.net
 0.0.0.0 mlog.search.xiaomi.net
 0.0.0.0 mm-miuilog.sms.intl.xiaomi.com
@@ -1424,6 +1430,7 @@
 0.0.0.0 mon32-normal.capcutapi.com
 0.0.0.0 monbk.tiktokv.com
 0.0.0.0 monitor.pt.ai.xiaomi.com
+0.0.0.0 mos-howl.api.intl.miui.com
 0.0.0.0 mqs-log.miui.com
 0.0.0.0 msc-dct-prod.msc.apple.com
 0.0.0.0 msg.ptqy.gitv.tv
@@ -1926,6 +1933,7 @@
 0.0.0.0 sgee-log.byteoversea.com
 0.0.0.0 sgee-mcs.byteoversea.com
 0.0.0.0 sgp-api.xmpush.global.xiaomi.com
+0.0.0.0 sgp-howl.api.intl.miui.com
 0.0.0.0 shealth-analytics-api.samsunghealth.com
 0.0.0.0 shealth-analytics-stg-api.samsunghealth.com
 0.0.0.0 shoes.app-xae.xiaomi.com
@@ -1973,6 +1981,7 @@
 0.0.0.0 storedl3f.nearme.com.cn
 0.0.0.0 storedl4f.nearme.com.cn
 0.0.0.0 storedl5f.nearme.com.cn
+0.0.0.0 stream.feedcoopapi.com
 0.0.0.0 stream.snssdk.com
 0.0.0.0 stsdk.vivoglobal.com
 0.0.0.0 supportmetrics.apple.com
